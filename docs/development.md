@@ -1,0 +1,1056 @@
+# 星记开发文档
+
+> 更新：2026-11-16
+>
+> 项目目录：仓库根目录 `StarFlow/`（当前工作区 `C:\sakura\dev\StarFlow`）
+>
+> 用途：指导三人小组实现 Java 桌面应用，包括工程结构、模块边界、接口、算法、数据协议、联调和交付。
+>
+> 当前状态：JDK 21 + Maven Wrapper 工程与 Swing 导航骨架已建立，包含路径解析和金额工具；完整记账/存储/导入未实现。线框图、原型和样本待提供。
+
+本文是实际开发依据，不是课程报告模板。这里不安排报告排版、插图占位或作业要求映射，也不把设计方案写成已经实现的功能。
+
+工程与业务基线已经用户确认：JDK 21、Swing/AWT、Windows、StarFlow、com.starflow、Maven + Wrapper、Jackson、Apache Commons CSV、JUnit，以及第 2.2 节业务规则。规则确认不等于功能已实现；实际进度见第 13.3、17 节，[决策记录](decisions.md) 区分当前能力与后续事项。
+
+## 1. 开发目标与版本范围
+
+### 1.1 要交付的应用
+
+星记是单用户、本地使用的 Java 记账应用。用户可以手动记账、整理分类和独立标签、导入账单，并通过柱状图、全年日历热力图和账单列表联动查看收支。
+
+正式应用使用 Swing/AWT；所有长期数据存放在本地文件，不使用外部数据库。网页只作为视觉和交互参考，不作为正式实现。中文名为“星记”，英文名为 StarFlow，Java 根包为 com.starflow。
+
+### 1.2 确定的产品结构
+
+- 主侧边栏仅包含：**记一笔、账单详细、导入账单**。
+- 分类与标签管理位于“记一笔”的二级页面；分类与标签是独立实体。
+- 每笔账单选择一个分类，可以选择零个或多个标签；标签可以跨分类使用。
+- 账单详细中，上方是周期与筛选，中部是柱状图和全年日历，下方是明细列表。
+- 年度柱状图按月、月度按周、周度按日；右侧日历始终显示全年。
+- 点击柱子，高亮日历对应区间并筛选列表；点击某日，在对应柱内按当天金额占比高亮，并筛选日明细。
+- 侧边栏底部预留 AI 建议区域。功能没有确定，第一版不接入模型、不上传账单、不虚构建议内容。
+- 视觉参考现代博客风格：适度圆角、简洁配色、留白，不依赖复杂动画。
+
+### 1.3 版本拆分
+
+| 版本 | 实现内容 | 可以验收的结果 |
+|---|---|---|
+| V0.1 数据闭环 | 工程启动、模型、JSON、安全读写、手动新增 | 新增一笔后重启仍存在；保存失败不丢草稿 |
+| V0.2 记账闭环 | 编辑删除、分类标签、查询、草稿和导航 | 所有日常记账操作可用，关联数据保持合法 |
+| V0.3 统计闭环 | 年月周分桶、全年日历、三区域联动 | 筛选与金额一致，边界日期正确 |
+| V0.4 导入闭环 | 约定 CSV、预览、校验、重复候选、批次 | 导入可预览、可取消、整批提交且可追溯 |
+| V1.0 交付版 | 异常恢复、退出处理、打包、完整验收 | 在另一台符合环境要求的机器上完成演示 |
+| 后续扩展 | 更多平台格式、Excel、映射模板、AI | 依据实际时间和依赖许可单独排期 |
+
+微信/支付宝账单是目标导入来源，但支持范围必须具体到样本格式。Excel 是保留的目标功能，未完成前明确标注不支持，不能仅允许选择 `.xlsx` 就算实现。
+
+暂不实现登录、多用户、云同步、账户余额、预算、借贷、自动获取支付平台交易。退款、转账和交易关闭等特殊记录在格式规则未确认前转入人工处理，不强行计入普通收支。
+
+## 2. 开工前的工程决策
+
+### 2.1 已确认的工程环境
+
+| 项目 | 当前状态 | 开发行动 |
+|---|---|---|
+| GUI | 已确认 Swing/AWT，后续可引入第三方 UI 库 | 首版不引入第三方 UI 依赖，主题入口集中管理 |
+| 平台与命名 | 已确认 Windows、StarFlow、com.starflow | 不增加其他平台适配或使用旧 StarJi 名称 |
+| JDK | 已确认 JDK 21 | Maven 检查 JDK 21；允许使用 record 等标准特性 |
+| 构建 | Maven 3.9.16 + Wrapper 3.3.4 | 单工程，依赖与插件由根 pom.xml 统一 |
+| JSON 库 | Jackson BOM 2.21.8，databind/jsr310 | 禁止普通 toString 作为协议；编解码器仍待实现 |
+| CSV/Excel 库 | Commons CSV 1.14.1；Excel 后续再议 | 样本提供后确定平台适配，不猜测格式 |
+| 测试 | JUnit BOM 6.1.3 | 已有路径与金额测试；GUI 不在 headless 单测中验收 |
+| 图表实现 | 以 Swing 自绘组件实现 | 统计逻辑独立，支持点击命中、柱内局部高亮及全年日期格 |
+
+### 2.2 本文采用的开发基线
+
+用户已接受以下业务规则，作为首版开发基线；后续变更必须同步模型、服务、协议与测试。默认分类、字段长度和金额上限沿用本文规定。
+
+| 主题 | 基线 |
+|---|---|
+| 金额 | 单币种人民币；long 保存分，输入最多两位小数 |
+| 时间 | LocalDate/LocalDateTime；本地时间；JSON 精度到秒；timePrecision=DATE/SECOND 区分缺失时间与真实零点 |
+| 首屏 | 记一笔；统计初始 MONTH、日历 EXPENSE |
+| 周规则 | 周一到周日；月模式的周与本月取交集 |
+| 标签筛选 | 多选 OR，任一命中即可 |
+| 日历跨周期点击 | 保持年/月/周模式，将锚点移动到点击日期 |
+| 未来日期 | 第一版拒绝未来账单，未来日历格不可选 |
+| 时间未填写 | 存所选发生日期的 00:00:00 并标记 DATE，不改成录入当天；精确时间标记 SECOND |
+| 保存 | 每次业务变更即保存；退出等待待完成写入 |
+| 写并发 | 同一时刻只允许一个修改事务；单实例可写 |
+| 草稿 | 运行期保留，不自动写入业务文件 |
+| 分类删除 | 内置与普通分类均可改名、停用、删除；有引用时先指定启用且兼容的替代分类，原子迁移引用并删除，不删除账单 |
+| 标签删除 | 明确确认后，原子删除标签及所有账单引用 |
+| 导入重复 | 默认跳过疑似重复，允许用户明确保留 |
+| 导入取消 | 预览/解析阶段可取消；COMMITTING 等待结果，不取消磁盘提交 |
+
+发生基线变更时，先修改本文件对应规则，再同步修改接口、测试和调用代码。不要让三位成员分别采用不同口径。
+
+## 3. 现有原型怎样复用
+
+用户将后续提供网页原型与第一版线框图。当前只建立资料入口：[线框图](design/wireframes/README.md)、[网页原型](design/frontend-prototype/README.md)，尚未收到具体设计文件。现有 Swing 页面仅用于启动和导航，不代表最终布局。
+
+收到原型后可复用页面区域、文案方向、交互样例和视觉语言，不直接照搬 JavaScript 的数据访问和统计实现。旧文档对 localStorage、模拟账单和迁移逻辑的描述尚未在本仓库核实；正式 Java 启动时不自动生成模拟交易。
+
+以下是旧文档记录的原型差异，待收到原型后复核；右列作为 Java 实现的审查清单：
+
+| 原型差异 | Java 实现要求 |
+|---|---|
+| 保存失败后调用方仍可能清空表单并显示成功 | 以仓储提交成功作为唯一成功信号 |
+| 未选择图表时列表可能展示全部历史 | 默认列表限定当前统计周期 |
+| 列表筛选没有完全作用于图表 | 公共筛选由同一 QueryService 计算 |
+| 点击当前月/周以外的全年日期不一定移动周期 | 更新 anchorDate，再确定对应柱桶 |
+| 部分金额展示取整到元 | 表单、明细和提示固定两位小数 |
+| 分类/标签管理功能不完整 | 完整实现编辑、停用和引用约束 |
+| CSV 解析、日期校验和重复检测较宽松 | 使用严格适配器，检查库内及文件内重复 |
+| 无真正 Excel 解析、完整导入批次 | 不宣称支持；按计划独立实现 |
+
+本文件中业务接口和完整模块仍为拟实现内容，实际进度见第 17 节。外部原型不计为 Java 模块完成。
+
+## 4. 工程目录与模块边界
+
+### 4.1 当前工程布局与目标包结构
+
+直接使用当前 StarFlow 仓库根目录，不嵌套子工程。根 pom.xml 是构建配置唯一来源，Wrapper 固定 Maven，源码按 main/test 分离。目录中只有入口、导航、路径和金额等基础能力，业务模型与各服务尚待实现。
+
+```text
+StarFlow/
+├─ README.md
+├─ pom.xml
+├─ mvnw / mvnw.cmd
+├─ .mvn/wrapper/maven-wrapper.properties
+├─ .gitignore
+├─ StarFlow.iml                            # 当前 IDEA 工程配置
+├─ docs/
+│  ├─ development.md                       # 规格与进度
+│  ├─ decisions.md                         # 已确认项、建议与未决项
+│  ├─ collaboration.md                     # 推荐分工与协作边界
+│  ├─ import-formats.md                    # 导入能力与样本要求
+│  ├─ design/
+│  │  ├─ wireframes/                       # 待用户提供线框图
+│  │  └─ frontend-prototype/               # 待用户提供网页原型
+│  └─ import-samples/                      # 用户提供的脱敏样本，默认不提交
+└─ src/
+   ├─ main/
+   │  ├─ java/com/starflow/
+   │  │  ├─ App.java                       # Swing 启动入口
+   │  │  ├─ bootstrap/                     # 已有 AppPaths，后续补锁与生命周期
+   │  │  ├─ domain/                        # 已有 Money、TimePrecision，后续模型与统计
+   │  │  ├─ application/                   # 后续服务、端口、命令与 DTO
+   │  │  ├─ infrastructure/                # 后续 JSON 仓储与导入适配器
+   │  │  └─ ui/
+   │  │     ├─ StarFlowWindow.java          # 三导航占位窗口
+   │  │     └─ theme/                      # 集中主题入口，暂用系统外观
+   │  └─ resources/                        # 只放应用资源，不放运行账本
+   └─ test/
+      ├─ java/com/starflow/                # JUnit 路径、金额测试
+      └─ resources/                       # 仅允许虚构测试夹具
+```
+
+生产数据默认目录为 `%LOCALAPPDATA%/StarFlow/`，使用 `--data-dir=<绝对路径>` 覆盖。AppPaths 已实现路径解析、规范化和参数校验，不依赖 cwd；当前不创建目录、不读写账本、不获取锁。运行数据不得放在 resources、JAR 或源码目录。
+
+### 4.2 模块依赖
+
+```text
+UI -> Application -> Domain
+          |
+          v
+     Repository / Importer 接口
+          ^
+          |
+     Infrastructure 实现
+
+App/bootstrap 负责将接口与实现装配起来。
+```
+
+Domain 不导入 Swing/AWT、文件系统或 JSON 库。Application 不知道按钮、表格、画布。仓储/导入端口归 Application，Infrastructure 实现端口；UI 不直接读写 data.json，不自行计算另一套统计总额。Infrastructure 不弹窗，由上层决定如何展示错误。
+
+第一版采用普通构造器注入即可，不需要依赖注入框架、事件总线框架或复杂插件系统。
+
+Swing 窗口在 EDT 上创建；后续文件 IO、导入和耗时统计不得直接放入事件回调，完成后回到 EDT 更新控件。外观初始化集中在 ui.theme.ThemeManager，后续替换第三方主题时不把库类型泄漏到领域和应用层。当前退出直接关闭进程仅适用于无草稿、无持久化的骨架；接入业务后必须替换为第 11 节的退出流程。
+
+### 4.3 模块职责
+
+| 模块 | 负责 | 不负责 |
+|---|---|---|
+| BillService | 新增、编辑、删除及业务校验 | UI 格式和 JSON 拼装 |
+| MetadataService | 分类/标签修改、引用处理 | 图表绘制 |
+| QueryService | 公共筛选、排序、列表 DTO | 文件持久化 |
+| StatisticsService | 范围、分桶、每日值、选中占比 | 控件状态 |
+| ImportService | 预览、行校验、重复候选、批量提交 | 直接更改页面表格 |
+| CommitCoordinator | 串行化提交、仓储保存、替换内存快照 | 业务规则的复制实现 |
+| JsonDataRepository | 加载、安全保存、备份和恢复 | 判断按钮是否启用 |
+| Presenter | 将事件转为命令，生成页面状态 | 修改持久化实体内部集合 |
+
+## 5. 对象模型与存储协议
+
+### 5.1 六个核心实体
+
+根对象 AppData 包含 Bill、Category、Tag、ImportBatch 集合和一份 Settings。所有关联使用 UUID，禁止用名称、数组下标或“第几个分类”关联账单。
+
+```mermaid
+classDiagram
+    class AppData {
+        int schemaVersion
+        LocalDateTime savedAt
+        List~Bill~ bills
+        List~Category~ categories
+        List~Tag~ tags
+        List~ImportBatch~ importBatches
+        Settings settings
+    }
+    class Bill {
+        UUID id
+        long amountCent
+        BillType type
+        LocalDateTime occurredAt
+        String merchantOrPurpose
+        UUID categoryId
+        List~UUID~ tagIds
+        UUID importBatchId
+    }
+    class Category {
+        UUID id
+        String name
+        CategoryScope scope
+        boolean enabled
+    }
+    class Tag {
+        UUID id
+        String name
+        boolean enabled
+    }
+    class ImportBatch {
+        UUID id
+        BillSource platform
+        int acceptedRows
+        ImportStatus status
+    }
+    class Settings {
+        ViewMode lastViewMode
+        LocalDate lastSelectedDate
+        CalendarMetric lastCalendarMetric
+    }
+    AppData "1" *-- "0..*" Bill
+    AppData "1" *-- "0..*" Category
+    AppData "1" *-- "0..*" Tag
+    AppData "1" *-- "0..*" ImportBatch
+    AppData "1" *-- "1" Settings
+    Category "1" <-- "0..*" Bill : categoryId
+    Tag "0..*" -- "0..*" Bill : tagIds
+    ImportBatch "0..1" <-- "0..*" Bill : importBatchId
+```
+
+Category 与 Bill 一对多；Tag 与 Bill 多对多，由 bill.tagIds 表达，不另建关联文件。手动账单不属于导入批次，导入账单必须属于一个批次。Category 与 Tag 没有直接关系。
+
+### 5.2 通用约束
+
+- JSON UTF-8，无 BOM；字段命名 lowerCamelCase，枚举大写英文。
+- ID：标准 UUID 字符串、不可变、同类唯一；建议生成时全局唯一。
+- 日期：`yyyy-MM-dd`；时间：`yyyy-MM-dd'T'HH:mm:ss`，使用严格解析。
+- 金额：JSON 整数，Java long，单位分。输入由 BigDecimal 精确转换，禁止 double 乘 100。
+- 必填字段不能缺失或为 null；数组用 []，不使用 null。
+- 可选枚举/ID 用 null；备注用空字符串；标准写出格式统一，不能各模块自由选择。
+- 名称去首尾空白后比较，同类名称建议忽略拉丁字母大小写唯一。标签与分类名称可相同。
+- 长度按 Unicode 码点计算；金额聚合使用 Math.addExact 或等价溢出检查。
+- 生产实体使用不可变对象或防御性复制；禁止将可变 List 直接暴露给页面。
+
+### 5.3 AppData
+
+| 字段 | Java 类型 | 必填 | 规则 |
+|---|---|---|---|
+| schemaVersion | int | 是 | 初始 1，表示结构版本，不是提交次数 |
+| savedAt | LocalDateTime | 是 | 当前快照的保存时间 |
+| bills | List<Bill> | 是 | 可以为空，元素不可 null |
+| categories | List<Category> | 是 | 初始化提供收入/支出可用分类 |
+| tags | List<Tag> | 是 | 可以为空 |
+| importBatches | List<ImportBatch> | 是 | 仅包含实际成功提交过的批次 |
+| settings | Settings | 是 | 一份全局偏好 |
+
+### 5.4 Bill
+
+| 字段 | Java 类型 | 必填 | 规则 |
+|---|---|---|---|
+| id | UUID | 是 | 唯一，编辑不变 |
+| amountCent | long | 是 | 1～9,000,000,000,000 分，已确认上限；输入使用 Money.parseCent 精确转换 |
+| type | BillType | 是 | INCOME / EXPENSE |
+| occurredAt | LocalDateTime | 是 | 有效业务时间；日期不得晚于本机今天 |
+| timePrecision | TimePrecision | 是 | DATE / SECOND；DATE 时 occurredAt 时间必须为 00:00:00，SECOND 保留精确到秒的实际时间 |
+| merchantOrPurpose | String | 是 | 去首尾空白后 1～100 字符 |
+| categoryId | UUID | 是 | 存在，且 scope 与 type 兼容 |
+| tagIds | List<UUID> | 是 | 默认 []，有效 ID，不重复，最多 10 个 |
+| paymentMethod | PaymentMethod | 否 | WECHAT / ALIPAY / BANK_CARD / CASH / OTHER |
+| note | String | 否 | 默认空字符串，最多 500 字符 |
+| source | BillSource | 是 | MANUAL / WECHAT / ALIPAY / OTHER |
+| importBatchId | UUID | 否 | MANUAL 时为 null，其他来源时必须引用有效批次 |
+| dedupKey | String | 否 | 内容候选键；使用时为 SHA-256 小写 64 位十六进制，不唯一 |
+| createdAt | LocalDateTime | 是 | 首次生成时间，编辑不变 |
+| updatedAt | LocalDateTime | 是 | 最后修改时间，不早于 createdAt |
+
+source 表示账单来源，paymentMethod 表示支付方式。例如手动记录微信支付：source=MANUAL、paymentMethod=WECHAT。编辑导入账单不改变来源和批次。
+
+注入 Clock 生成时间，便于测试；系统时钟回拨时 updatedAt 可取当前时间与 createdAt 的较大值。occurredAt 可以早于创建时间，不能用 createdAt 代替交易发生时间。
+
+### 5.5 Category / Tag
+
+| 字段 | 类型 | Category | Tag | 规则 |
+|---|---|---|---|---|
+| id | UUID | 必填 | 必填 | 唯一且不变 |
+| name | String | 必填 | 必填 | 1～30 字符，各自集合内名称唯一 |
+| scope | CategoryScope | 必填 | 不存在 | INCOME / EXPENSE / BOTH |
+| iconKey | String | 可空 | 不存在 | 最多 40 字符，应用资源标识，不是文件路径 |
+| colorHex | String | 必填 | 必填 | `#RRGGBB` |
+| enabled | boolean | 必填 | 必填 | 默认 true |
+| builtIn | boolean | 必填 | 不存在 | 默认 false，内置分类为 true；仅说明来源，不限制改名、停用或删除 |
+| sortOrder | int | 必填 | 必填 | ≥0；重复值时按名称、ID 稳定排序 |
+| createdAt | LocalDateTime | 必填 | 必填 | 创建时间 |
+| updatedAt | LocalDateTime | 必填 | 必填 | 不早于创建时间 |
+
+Tag 不增加 categoryId。enabled=false 仍是有效实体，可以显示历史引用；它只是不能成为新账单的新选择。
+
+### 5.6 ImportBatch
+
+| 字段 | 类型 | 必填 | 规则 |
+|---|---|---|---|
+| id | UUID | 是 | 供 Bill.importBatchId 引用 |
+| platform | BillSource | 是 | WECHAT / ALIPAY / OTHER |
+| fileName | String | 是 | 1～255 字符，仅文件名，不保存绝对路径 |
+| fileType | ImportFileType | 是 | 首版 CSV，实际实现后才开放 XLS/XLSX |
+| importedAt | LocalDateTime | 是 | 本批次提交时间 |
+| totalRows | int | 是 | 识别的业务行数量，不含表头说明行 |
+| acceptedRows | int | 是 | 成功导入数量，>0 |
+| duplicateRows | int | 是 | 有效行中的疑似重复数量，≥0 |
+| invalidRows | int | 是 | 无效且未导入的数量，≥0 |
+| skippedRows | int | 是 | 合法但未选中导入的数量，≥0 |
+| status | ImportStatus | 是 | SUCCESS / PARTIAL |
+
+约束：`totalRows = acceptedRows + invalidRows + skippedRows`。duplicateRows 是诊断子集，不加入上述等式，且不超过 acceptedRows + skippedRows。全部导入为 SUCCESS；有无效或跳过为 PARTIAL。取消、失败、零条导入不保存批次。
+
+acceptedRows 记录当时提交数量，不随以后删除账单而减少；不应强制它始终等于现存关联账单数。
+
+### 5.7 Settings
+
+| 字段 | 类型 | 必填 | 规则 |
+|---|---|---|---|
+| lastViewMode | ViewMode | 是 | YEAR / MONTH / WEEK，初始 MONTH |
+| lastSelectedDate | LocalDate | 是 | 统计锚点，初始今天 |
+| lastCalendarMetric | CalendarMetric | 是 | INCOME / EXPENSE / TOTAL，初始 EXPENSE |
+| lastCategoryId | UUID | 否 | 恢复的分类筛选；引用失效则清空 |
+| lastTagIds | List<UUID> | 是 | 默认 []，恢复的标签筛选，清理失效 ID |
+
+不保存临时图表选择、关键词、导入预览和未提交表单。恢复偏好后，页面必须显示生效的筛选项，不让用户误以为账单丢失。之前说明书出现的 lastTagId 单值在正式落地前统一为 lastTagIds；若已有真实数据则需要迁移。
+
+### 5.8 运行期对象
+
+| 对象 | 最少字段 | 用途 |
+|---|---|---|
+| AppSnapshot | revision、AppData、ID 索引 | 只读的已提交快照，revision 仅运行期递增 |
+| BillDraft | 编辑 ID、表单字段、dirty、returnContext | 保留未提交修改 |
+| BillQuery | type?、categoryId?、tagIds、keyword、importBatchId? | 所有图表与明细共享公共筛选 |
+| StatisticsContext | mode、anchorDate、metric、query、selection | 统一驱动联动 |
+| DateRange | startInclusive、endExclusive | 所有范围都左闭右开 |
+| PeriodBucket | key、range、label | 一根周期柱的时间含义 |
+| DailyTotal | date、incomeCent、expenseCent | 全年每日聚合 |
+| BucketTotal | bucket、incomeCent、expenseCent | 柱状聚合 |
+| ImportSession | sessionId、baseRevision、rows、mapping、fileInfo | 未提交导入事务 |
+| ImportRowDraft | rowNumber、rawValues、normalized、errors、duplicateReason、selected | 逐行预览和错误定位 |
+
+不要把统计结果写回 AppData，也不要把存储对象直接作为可编辑表格行。
+
+## 6. 服务接口与提交契约
+
+### 6.1 接口设计
+
+以下是用于团队评审的方法签名，不是当前已有代码。业务规则已确认；Result、DTO 和端口的 Java 类型仍需共同评审后落地，不能各自复制一套。
+
+共享接口尚待团队评审：Result、DTO、仓储加载/保存结果需要补齐。deleteCategory 使用 DeleteCategoryCommand，包含 categoryId、incomeReplacementId、expenseReplacementId；无引用时替代项可空，有对应类型引用时必须提供启用且兼容的替代项。当前不创建返回假成功的服务占位实现。
+
+```java
+interface DataRepository {
+    LoadResult load();
+    SaveResult saveSnapshot(AppData candidate);
+    LoadResult recoverBackup();
+}
+
+interface JsonCodec {
+    String serialize(AppData data);
+    AppData deserialize(String json);
+}
+
+interface BillService {
+    Result<Bill> create(CreateBillCommand command);
+    Result<Bill> update(UUID billId, UpdateBillCommand command);
+    Result<Void> delete(UUID billId);
+}
+
+interface MetadataService {
+    Result<Category> createCategory(CategoryInput input);
+    Result<Category> updateCategory(UUID id, CategoryInput input);
+    Result<Void> disableCategory(UUID id);
+    Result<Void> deleteCategory(DeleteCategoryCommand command);
+    Result<Tag> createTag(TagInput input);
+    Result<Tag> updateTag(UUID id, TagInput input);
+    Result<Void> disableTag(UUID id);
+    Result<Void> deleteTag(UUID id, boolean confirmedUnlink);
+}
+
+interface QueryService {
+    List<BillView> query(AppSnapshot snapshot, BillQuery query,
+                         DateRange range, BillType temporaryType);
+}
+
+interface StatisticsService {
+    StatisticsView calculate(AppSnapshot snapshot, StatisticsContext context);
+}
+
+interface ImportService {
+    ImportSession preview(ImportRequest request, AppSnapshot snapshot);
+    Result<ImportResult> commit(ImportCommitCommand command);
+}
+```
+
+QueryService 的 range、temporaryType 可以为空，但调用者必须明确需要的范围。正常账单详细列表应传当前周期范围；全年日历应传整年范围；不能用 null 当作“当前周期”。
+
+方法返回提交成功意味着磁盘和内存都已经接受这次业务变化，不能只是排入异步队列。实际 UI 使用后台任务调用这些同步核心方法，完成后切回 GUI 线程更新。
+
+### 6.2 命令边界
+
+- CreateBillCommand 不允许调用者提供 id、createdAt、source 或 importBatchId；手动新增由服务统一赋值。
+- UpdateBillCommand 只包含可编辑业务字段，不能覆盖来源、ID、创建时间。
+- ImportCommitCommand 包含 sessionId、预览基准 revision、选中行和分类/标签映射；不能信任页面传来的“已校验”标记。
+- CategoryInput 和 TagInput 不包含由用户随意指定的历史时间戳。
+- 保存前必须重新检查引用和范围，不能只依赖 GUI 的下拉框过滤。
+
+### 6.3 一次修改如何执行
+
+```text
+UI 创建命令
+  -> 工作线程申请修改门禁
+  -> 业务服务基于最新 AppSnapshot 校验并构建候选
+  -> CommitCoordinator 校验完整候选
+  -> repository.saveSnapshot(candidate)
+  -> 成功后替换 AppSnapshot，revision + 1
+  -> 发布一次 DataChanged 通知
+  -> GUI 线程刷新、清理草稿、显示成功
+```
+
+第一版不允许并发写入：保存期间所有修改入口禁用，重复点击不得提交第二次。读取继续使用上一次已提交快照。偏好也走同一个协调器，不能用另一条线程把旧账本覆盖回去。
+
+### 6.4 错误契约
+
+统一错误结构至少包括 code、message、fieldErrors，以及可选 sourceRow、path 和 technicalCause。技术异常写入日志；用户提示不展示整段堆栈。
+
+| code | 语义 | UI 行为 |
+|---|---|---|
+| VALIDATION_ERROR | 输入或对象约束不满足 | 标注字段，保留草稿 |
+| NOT_FOUND | 编辑目标已不存在 | 提示并返回列表 |
+| REFERENCE_CONFLICT | 分类仍被引用等 | 显示影响数量和可替代操作 |
+| UNSUPPORTED_FORMAT | 文件格式未支持 | 返回选择/映射步骤 |
+| IMPORT_PREVIEW_STALE | 预览后账本已变化 | 重新校验并展示变化，等待重新确认 |
+| STORAGE_READ_FAILED | 读取失败 | 展示重试/恢复入口 |
+| STORAGE_WRITE_FAILED | 提交前写入失败 | 保留草稿和已提交快照 |
+| UNSUPPORTED_VERSION | 新版或未知结构 | 拒绝可写加载 |
+| INSTANCE_LOCKED | 其他实例使用该目录 | 禁止可写启动 |
+
+导入可以出现逐行校验错误并继续预览，不代表整个服务崩溃。只有程序/文件级错误中止当前解析。
+
+## 7. 页面实现规格
+
+### 7.1 路由与页面状态
+
+内部路由使用 ENTRY、ENTRY_SETTINGS、BILLS、IMPORT。只有前三个主菜单对应 ENTRY、BILLS、IMPORT；ENTRY_SETTINGS 是二级路由。
+
+NavigationService 保存当前草稿和返回上下文，不在每次切换时重新创建整个 AppData。进入编辑通过 billId 加载最新数据；返回使用 ReturnContext 恢复原周期、公共筛选和列表位置。
+
+| 页面 | 必须实现的组件 | 主要事件 |
+|---|---|---|
+| ENTRY | 类型切换、金额、日期/可选时间、用途、分类、多标签、支付方式、备注、保存、最近记录 | Save、Cancel、ManageMetadata、EditRecent |
+| ENTRY_SETTINGS | 分类区和独立标签区、编辑表单、引用数、启停、删除确认、返回 | Create/Update/Disable/Delete、Back |
+| BILLS | 周期控件、摘要、筛选、柱状图、全年日历、选中说明、明细 | ChangePeriod、Filter、SelectBar、SelectDay、Edit、Delete |
+| IMPORT | 文件、映射、逐行预览、错误与重复提示、勾选、确认、结果 | Choose、Map、Validate、Confirm、Cancel、ViewBatch |
+
+每页至少有 EMPTY、READY、BUSY、ERROR 状态。新增页还应区分 NEW/EDIT，导入页使用独立步骤状态机。错误不是整页永久不可用；例如写入失败应允许修正权限后重试。
+
+### 7.2 记一笔
+
+金额优先展示，默认收支类型可延续上次运行期选择。金额校验：字符串只接受普通十进制，拒绝科学计数法、无穷、NaN、负值、零和超过两位小数；使用 BigDecimal 转分并做 long 精确范围检查。
+
+分类只显示与当前收支兼容的启用项。切换分类保留标签；切换收入/支出导致原分类不兼容时清空分类并提示，不能偷偷换成其他类别。
+
+进入元数据管理时保留完整表单。返回后刷新分类和标签索引，如果原选项被删除或停用，显示提示并要求重新确认；其他字段不清空。新建标签不会自动归入某个分类。
+
+新增成功后清空金额、用途、备注及标签，保留日期和收支类型作为基线。编辑成功保留 id、createdAt、source、importBatchId，并返回来源页；如果记录已经不符合原筛选，明确提示已保存但未出现在当前结果中。
+
+取消、切换主页面或关闭应用遇到 dirty 草稿，提供保存、放弃、继续编辑。保存失败留在原页；不要以弹出错误提示后继续执行导航。
+
+### 7.3 分类与标签管理
+
+名称修改只改变元数据对象，历史账单通过 ID 自动显示新名称。类别范围从 BOTH 改成 EXPENSE 等操作，若导致已有关联账单不兼容则拒绝；首版不实现复杂的自动迁移。
+
+停用保留历史引用，新账单不能添加停用项。编辑旧账单可以保留其原有停用项，但不能新增其他停用项；若改变收支导致旧分类不兼容，仍需重选。
+
+删除分类：内置与普通分类规则一致。未引用时确认后删除；有引用时指定启用且与每笔账单类型兼容的替代分类，迁移引用和删除作为一次事务，不连带删除账单。BOTH 类别可分别指定收入/支出替代项，或选择一个 BOTH 项；不允许引用被删除项自身，没有合法替代项则要求先创建。删除标签时显示引用笔数，确认后清除所有 bill.tagIds 中的关联再删除 Tag。删除同时清理查询、持久化偏好与运行期草稿中的失效引用。
+
+### 7.4 账单详细
+
+摘要区显示“当前周期 + 公共筛选”的收入、支出、结余，不随点击某一日缩成单日总额；列表上方另显示“选中范围合计”，避免口径混淆。
+
+列表排序：occurredAt 降序 → createdAt 降序 → id 稳定排序。字段为时间、类型、金额、分类、标签、用途、支付方式、操作；长备注展开显示。分页或虚拟列表只影响显示，不影响总额计算。
+
+公共筛选包含类型、分类、多标签、关键词，可增加临时 importBatchId。关键词匹配用途、备注、分类名和标签名；按同一规则去首尾空白并比较。分类、标签不匹配组合可以返回空结果，不擅自替用户清空条件。
+
+删除账单先展示摘要确认，成功后所有图表重新计算。没有记录时区分“当前周期无账单”和“筛选后无结果”，分别提供记账入口与清除筛选入口。
+
+### 7.5 AI 区域
+
+只保留侧边栏底部卡片及“功能待完善”提示。不要增加 AI 历史实体、API Key 设置页或网络依赖。确定具体功能后再讨论输入数据、生成时机、本地/远程方式和是否保存结果。
+
+## 8. 统计与联动算法
+
+### 8.1 所有区域共享一套数据来源
+
+先用 BillQuery 得到公共匹配集合 base，再按各区域日期范围聚合。
+
+```text
+base       = 当前快照中满足公共筛选的账单
+period     = mode + anchorDate 对应范围
+barTotals  = base 在 period 内按桶分别汇总收入/支出
+calendar   = base 在 anchorDate 所在自然年内按日汇总
+summary    = base 在 period 内的收入/支出/结余
+list       = base 与当前 selection 范围、临时类型的交集
+```
+
+selection=NONE 时 list 范围为 period，不是全部历史。选择柱或日不会缩小 barTotals 的计算基数，否则被选柱的分母会变化、占比失去意义。
+
+### 8.2 周期分桶
+
+内部 DateRange 为日期的左闭右开范围，匹配 `occurredAt.toLocalDate()`。若使用时间比较，则统一转换为对应日期零点边界。
+
+```text
+YEAR:
+  start = 当年 1 月 1 日
+  end   = 下一年 1 月 1 日
+  buckets = 12 个自然月
+
+MONTH:
+  start = 当月 1 日
+  end   = 下月 1 日
+  cursor = start
+  while cursor < end:
+      nextMonday = cursor 之后最近的周一（不含 cursor）
+      bucketEnd = min(nextMonday, end)
+      添加 [cursor, bucketEnd)
+      cursor = bucketEnd
+
+WEEK:
+  start = anchorDate 所在周的周一
+  end   = start + 7 天
+  buckets = 7 个 [day, day + 1 天)
+```
+
+月模式显示真实日期标签，例如“11/1”“11/2–11/8”，不把相邻月份算入本月。跨年周保留完整 7 日柱；日历只显示锚点所在年，对该周在本年的交集高亮，并提示跨年。
+
+### 8.3 SelectionState
+
+状态可用 JDK 21 的普通类或 record 加 enum 表达，统一由应用层维护：
+
+```text
+NONE
+PERIOD(range, temporaryType?)
+DAY(date)
+```
+
+只能有一种生效选择。不能同时保存“选中 3 月支出”和“选中 11 月某日”，再靠多个布尔值判断优先级。
+
+| 用户事件 | 状态变化 | 界面结果 |
+|---|---|---|
+| 切换模式 | 保留 anchorDate，selection=NONE | 重分桶，列表回新周期 |
+| 前后周期 | 按模式移动锚点，清选择 | 公共筛选保留 |
+| 点击类型柱 | PERIOD(桶范围, INCOME/EXPENSE) | 日历范围高亮，列表限区间及类型 |
+| 再点同一柱 | NONE | 恢复当前周期明细 |
+| 点击日历日 | anchorDate=该日，DAY(该日) | 对应桶占比高亮，列表为当天 |
+| 修改公共筛选 | query 更新，selection=NONE | 三个区域同口径重算 |
+| 清除图表选择 | NONE | 不清公共筛选，不跳全历史 |
+| 清除筛选 | 空 query，NONE | 保留当前周期 |
+| 切换日历指标 | DAY 保留；PERIOD 清除临时类型但保留范围 | 避免隐藏的收入/支出限制冲突 |
+
+点击柱时建议同步日历指标为该柱类型。点击日历日清除旧柱产生的临时类型，但保留公共类型筛选。如果月/周模式下点击了当前周期外的日历格，应先移动锚点，再定位桶。
+
+跨年周点击邻年某一天的柱时，将锚点更新为该日；完整周范围不变，日历切换到该日年份。
+
+### 8.4 日占比高亮
+
+按相同公共筛选、相同类型计算：
+
+```text
+incomeRatio  = dayIncomeCent  / bucketIncomeCent
+expenseRatio = dayExpenseCent / bucketExpenseCent
+highlightHeight = barHeight * ratio
+```
+
+分母为 0 则比值为 0；周模式的每桶就是一天，非零柱占比为 100%。收入支出分别计算，不使用净结余当分母，不按记录数量计算。
+
+例如在年视图中，月支出 2000 元、点击日支出 100 元，该月支出柱高亮 5%；月收入 5000 元、当日收入 1000 元，该月收入柱高亮 20%。月视图的分母是所属周桶金额，而非整月金额。开启分类筛选后，分子分母都必须同步过滤。
+
+金额在聚合前后保持 long，只有绘制比例时转 double。若计算结果因错误越界，应记录异常并检查聚合口径，不靠永久 clamp 掩盖错误；绘图层可对微小浮点误差限制到 [0,1]。
+
+### 8.5 全年日历
+
+生成锚点年 1 月 1 日至下一年 1 月 1 日的所有日期，自动覆盖 365/366 天。按周排列，补位格没有日期、不可点击；过去零值日可点，未来日弱化不可点。
+
+指标：INCOME=日收入，EXPENSE=日支出，TOTAL=日收入+日支出，TOTAL 不是结余。
+
+首版强度采用零值加四档，以全年筛选后的最大日值 M 为基准：0、(0,25%]、(25%,50%]、(50%,75%]、(75%,100%]。M=0 时全为零值。点击选择不重新计算 M，因此不会出现点击后颜色整体变深的跳变。
+
+三种视觉信息分开：格子深浅=金额强度；区间背景/边框=当前周期或柱范围；选中描边=单日选择。Tooltip 显示日期、收入、支出及当前指标金额。
+
+### 8.6 重算与性能
+
+首版可以在每次快照或查询变化时线性扫描账单，不要提前缓存多份过期统计。将一次计算生成的 StatisticsView 同时交给柱图、日历和列表，避免它们读取不同 revision。
+
+若后台计算较慢，为请求分配递增 requestId，返回时只显示最新请求且 revision 匹配的结果；旧计算不能覆盖新筛选界面。数据量上升后先测量，再考虑日期索引和缓存。
+
+## 9. 账单导入实现
+
+### 9.1 导入状态机
+
+```text
+IDLE -> FILE_SELECTED -> PARSING -> MAPPING -> PREVIEW
+PREVIEW -> MAPPING                 修改映射后重新校验
+PREVIEW -> COMMITTING -> RESULT    保存成功
+COMMITTING -> PREVIEW              保存失败，保留选择
+FILE_SELECTED/PARSING/MAPPING/PREVIEW -> IDLE  明确取消
+COMMITTING -> 等待提交结果                   不允许取消磁盘提交
+```
+
+PARSE/COMMIT 期间禁用重复启动。取消后台解析使用任务取消标记；旧任务完成后不得把已取消的预览重新显示出来。
+
+### 9.2 导入流水线
+
+1. 检查扩展名、实际格式和可读性。第一版只开放已经实现的 CSV 适配器。
+2. 识别编码、BOM、表头位置和平台格式。识别失败要求用户映射，不凭文件名直接判断平台。
+3. 解析为 RawRow，保留物理行号/记录位置、原始值和解析诊断。CSV 引号内换行不能按多笔业务行处理。
+4. 使用 FieldMapping 转为标准字段，金额转分、日期严格解析、收支类型按平台枚举映射。
+5. 检查必要字段、金额、日期、分类兼容和标签引用，生成逐行 errors。
+6. 对合法行检查已有账单和本文件内的疑似重复。
+7. 生成 ImportSession，不产生正式 Bill，不修改 AppData。
+8. 用户决定哪些合法行导入，确认后基于最新快照重新检查，再统一提交。
+
+适配接口建议为 `supports(fileInfo)`、`parse(input)`、`normalize(rawRow, mapping)`。通用 CSV 语法解析与微信/支付宝的列语义分开，避免每个平台都重复写 CSV parser。
+
+### 9.3 日期、类型和分类
+
+不能简单对金额取绝对值，再用文字中是否包含“收”判断类型。金额正负、退款、关闭状态、平台交易状态必须按明确格式解释。不支持的特殊行标为需处理，不静默计入普通收入。
+
+未匹配分类时要求用户逐行或批量指定兼容分类。若使用“其他收入/其他支出”作为导入兜底，必须在 UI 明示并使用真实存在的 Category ID。标签可批量增加，但不由分类自动派生。
+
+### 9.4 重复候选
+
+第一版内容规则采用“类型 + 发生日期/可用时间 + 金额分值 + 规范化用途”，对同一批输入使用统一时间精度。查询索引返回候选而不是直接丢弃记录；同额同用途可能是真实两笔。
+
+文件内比较需要包括之前已见合法行，不能只跟数据库比较。疑似重复默认不选中，用户可以明确保留。外部交易号更可靠，但当前核心模型未持久化该字段，后续引入时需补实体和版本迁移；不能声称首版已经实现基于交易号的跨会话去重。
+
+内容键建议通过无歧义的结构化字段序列编码后计算 SHA-256，而不是简单拼接带分隔符的文本。编辑账单后重新计算键。date-only 导入与精确时间账单的候选比较要按日期兜底，避免“00:00 与 12:10 不同”导致明显重复完全漏报。
+
+### 9.5 提交与计数
+
+ImportSession 记录 baseRevision。确认时如果账本 revision 已变化，重新校验预览；如果候选状态变化，返回 IMPORT_PREVIEW_STALE 并要求用户重新确认，不能静默改变勾选结果后导入。
+
+将选中行转换成 Bill，生成一个 ImportBatch，所有账单共享该 batchId。账单、批次以及需要的关联修改一起进入候选快照，只保存一次。acceptedRows=0 时不提交，显示“没有可导入记录”。
+
+示例：100 行中 80 导入、5 无效、15 跳过，其中 10 是疑似重复，则 totalRows=100、acceptedRows=80、invalidRows=5、skippedRows=15、duplicateRows=10。重复数不再加入总数。
+
+成功页提供“查看本次导入”，携带 importBatchId 进入账单详细。进入时清理旧公共筛选，定位到批次最新一笔发生日并显示其所在年度；明确提示该周期是否只覆盖批次部分记录，用户可切换年份。不要为了查看跨年批次悄悄改坏正常的当前周期查询规则。
+
+## 10. 本地存储与异常恢复
+
+### 10.1 data.json 的角色
+
+data.json 是完整业务快照，包含六类实体。一个文件便于一次提交跨实体修改，例如删除标签并清理所有账单引用。数组内使用 ID 建关联，不需要拆成多个业务文件。
+
+普通 toString 不能作为持久化接口：它不保证 JSON 语法、转义、嵌套和时间格式。使用独立 JsonCodec 及经批准的库；日志输出和存储输出分离。
+
+只在退出写文件会丢失异常退出前整段会话。正式实现采用业务修改即时保存，退出检查剩余写入与草稿。
+
+### 10.2 文件布局
+
+```text
+<data-dir>/
+├─ data.json                  # 当前有效业务快照
+├─ data.json.bak              # 上一次有效快照
+├─ data.json.tmp              # 正在写入的候选
+├─ data.json.bak.tmp          # 更新备份时的临时文件
+├─ app.lock                   # 使用真实文件锁判断占用
+└─ recovery/                  # 恢复前保留损坏原件
+```
+
+锁文件存在不代表程序正在运行，以文件锁获取结果为准。默认单实例可写；第二个实例不得绕过锁。不得把 tmp 的修改时间较新当作它一定已经提交的证据。
+
+### 10.3 启动算法
+
+1. 解析并规范化数据目录，创建目录失败则终止可写启动。
+2. 获取该目录独占锁。
+3. 主文件和备份都不存在，且没有异常残留时，执行首次初始化。
+4. 主文件存在则严格反序列化，检查版本、字段、UUID 唯一性和所有引用。
+5. 构建 Category、Tag、ImportBatch 的 UUID Map，逐笔检查外键和分类范围。
+6. 业务校验通过后生成 AppSnapshot，清空临时选择，进入记一笔。
+7. 主文件无效或缺失但存在备份/异常 tmp 时，进入恢复分支，不能直接初始化空账本。
+
+首次初始化创建默认元数据和 Settings，不生成模拟账单。建议内置支出分类为餐饮、交通、购物、学习、娱乐、其他支出；收入为工资、生活费、其他收入。具体名称可组内调整，默认配置只在首次初始化读取，正常重启不覆盖用户修改。
+
+### 10.4 保存算法与提交点
+
+```text
+A. 在唯一写入门禁内，基于当前快照构建候选。
+B. 验证候选，设置 savedAt，编码为 UTF-8 JSON。
+C. 写 data.json.tmp，flush/close，必要时 force 文件缓冲。
+D. 回读 tmp，验证可解析且业务结构正确。
+E. 若当前主文件有效，复制为 bak.tmp，验证后安全替换 bak。
+F. 原子替换 tmp -> data.json。此处是磁盘提交点。
+G. 安装新的内存快照，revision + 1。
+H. 发出 DataChanged，返回成功。
+```
+
+F 之前失败：旧主文件和内存保持不变，保留表单或导入预览。不得先更新内存后再尝试写文件。
+
+F 成功后的通知/界面刷新失败不能重新报告“账单没保存”并诱导再次创建：磁盘已经提交，应从已提交状态恢复界面。若替换调用抛出异常且无法确定磁盘结果，重新读取并验证主文件，与候选/旧快照比较，确认提交状态后再反馈；不得盲目重试新增。
+
+备份更新失败时停止本次主文件替换。不能用损坏主文件覆盖好的备份。恢复损坏账本时先归档原件，再执行明确的恢复路径，不套用“将当前主文件备份”逻辑。
+
+同目录临时文件有利于原子移动；若文件系统不支持原子替换，首版返回明确失败并保留原文件。若后续实现降级替换，必须单独测试并说明保证范围。刷盘和原子替换降低损坏风险，不宣称所有硬件断电场景绝对无损。
+
+### 10.5 恢复矩阵
+
+| 检查结果 | 处理 |
+|---|---|
+| 主文件有效 | 使用主文件，旧 tmp 不自动提交 |
+| 主文件损坏，备份有效 | 展示诊断，经用户确认后归档原件并恢复备份 |
+| 主文件缺失，备份有效 | 按异常恢复处理，不创建空账本 |
+| 只有 tmp 或多个残留文件 | 保留现场并提示恢复诊断，不自动选“最新” |
+| 主文件和备份都损坏 | 保留文件，提供重试/退出；新建账本必须明确选择 |
+| 主文件版本高于程序支持 | 拒绝可写加载，不回退旧备份覆盖新版 |
+| 业务关联缺失/重复 ID | 判定账本无效，不静默丢记录 |
+| 仅偏好引用失效 | 清理对应筛选并提示，交易数据保留 |
+| 锁冲突/权限错误 | 给出明确路径和原因，不返回空成功结果 |
+
+每次恢复都明确说明备份时间和可能缺失最近修改。普通记账不需要重复确认；只有恢复、删除和放弃草稿等有实际影响的操作需要确认。
+
+### 10.6 读写时机与版本
+
+| 操作 | 持久化行为 |
+|---|---|
+| 新增、编辑、删除账单 | 即时完整快照提交 |
+| 分类/标签变更 | 连同引用修改一起提交 |
+| 导入预览/取消 | 不写业务文件 |
+| 导入确认 | 账单+批次一次提交 |
+| 图表点击 | 不保存临时选择 |
+| 偏好变化 | 合并保存或离开统计页/退出时保存，必须基于最新快照 |
+| 退出 | 处理草稿，等待写入，保存未提交偏好，释放锁 |
+
+schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁移函数，迁移前备份、迁移后完整校验。不要依靠库的“忽略未知字段”读取新版再写回，这会丢失新字段。
+
+旧文档对原型 localStorage、amount 单位、枚举和字段的描述未在本仓库核实，收到原型后才能判断。当前不自动迁移网页演示数据，也不声称已有迁移工具；未来如需迁移，必须确认原金额单位并显式映射，不能猜测转换倍率。
+
+## 11. 完整运行流程与失败分支
+
+| 流程 | 入口与主要步骤 | 失败/取消处理 |
+|---|---|---|
+| 启动 | 路径→锁→加载→版本/引用校验→快照→首屏 | 恢复/重试/退出，不静默初始化 |
+| 新增 | 表单→校验→命令→候选→保存→刷新 | 保留草稿并标注错误 |
+| 编辑 | billId→最新对象→草稿→校验→保存→返回上下文 | 对象不存在则提示；取消不修改 |
+| 删除 | 摘要确认→候选移除→保存→重算 | 取消无变化，失败不移除 UI 行 |
+| 管理往返 | 保存运行期草稿→管理→刷新元数据→返回 | 失效选择提示，保留其他输入 |
+| 分类修改 | 检查名称/范围/引用→构建迁移候选→提交 | 无合法替代项或范围不兼容时拒绝；迁移失败不删分类、不改账单 |
+| 标签删除 | 引用数确认→清除账单关联→删实体→提交 | 原子失败则全部不变 |
+| 周期切换 | 更新锚点/模式→清选择→一次计算 | 空周期正常显示零值 |
+| 点击柱 | 获取桶/类型→PERIOD→日历高亮与明细 | 不改变全图金额基数 |
+| 点击日 | 移锚点→DAY→找桶→占比→明细 | 补位格/未来格不触发 |
+| 筛选 | 更新 query→清选择→同一快照重算 | 旧异步结果丢弃 |
+| 导入预览 | 文件→适配→规范化→校验/去重→预览 | 行错误可展示，文件错误可重选 |
+| 导入提交 | 检查 revision→复核→批次+账单→一次提交 | 过期预览重确认；失败保留预览 |
+| 导入取消 | 解析/映射/预览阶段确认放弃→取消任务→清理 session | COMMITTING 等待结果；已提交批次不能靠取消撤销 |
+| 离开草稿 | 保存/放弃/继续编辑 | 保存失败阻止离开 |
+| 退出 | 处理草稿→等待提交→偏好落盘→释放锁 | 重试或取消退出，禁止写入中强关 |
+| AI 点击 | 占位提示 | 不发网络请求 |
+
+## 12. 三人分工与交付契约
+
+当前尚未确定具体负责人。下面是推荐分工，由组内认领，不把姓名绑定到角色；细分写入 [协作约定](collaboration.md)。
+
+| 负责人 | 主模块 | 第一阶段交付 | 后续交付 |
+|---|---|---|---|
+| A：数据与业务 | domain.model/validation、persistence、BillService、MetadataService、CommitCoordinator | 实体、统一校验、内存仓储、JSON 往返、安全保存 | 启动恢复、关联修改、锁、打包数据路径 |
+| B：主界面与交互 | ui（不含 C 负责的统计组件）、NavigationService、Presenter、草稿状态 | 三项导航、记账表单、管理二级页、假数据列表 | 账单列表、页面集成、导入预览界面、空态和错误态 |
+| C：统计与导入 | QueryService、StatisticsService、DateRange、分桶、ui/component/statistics、importer、ImportService | 筛选接口、纯算法、统计 DTO 和图表组件 | 柱图/日历绘制及命中、平台适配、重复候选、批次计数、边界测试 |
+
+共同维护 AppData、BillQuery、StatisticsView 和命令接口。A 不负责给图表算另一套数据，B 不在点击回调里实现分桶，C 不直接写 data.json。
+
+### 12.1 并行开发顺序
+
+1. 三人先用一次接口评审确定实体和 DTO 字段；完成之前不要各自新建同名不同结构的 Bill。
+2. A 提供 InMemoryRepository 及固定假数据，B 先做完整输入和错误显示，C 先用纯 Java 列表验证统计。
+3. C 提供读取 StatisticsView 的柱图/日历组件，B 集成到页面并维护导航与筛选事件；不得改用临时模拟数组格式。原型收到后再提取视觉规则，不把 DOM 结构当 Java 架构。
+4. A 的安全保存接入后，B 的保存成功逻辑才清空表单；导入服务也复用同一 CommitCoordinator。
+5. C 的导入核心和 B 的预览表格联调时，双方按 ImportRowDraft 对齐；不能各自解释“无效/重复/跳过”。
+6. 临近交付，C 协助图表边界和导入测试，A 负责恢复/环境与打包，B 统一交互和演示流程。
+
+### 12.2 评审责任
+
+- A 的存储改动由 C 检查失败路径，B 检查错误是否能在页面表达。
+- B 的联动改动由 C 用固定账单验证金额，A 检查是否绕过服务直接修改实体。
+- C 的导入改动由 A 检查事务和关联，B 检查预览结果是否足够解释给用户。
+- 每个人都要能解释启动、保存、联动和导入主流程，避免只有一个成员能演示完整程序。
+
+## 13. 开发任务清单与依赖
+
+任务按可交付结果划分，不以“写完一个类”作为完成标准。当前 DEV-01 与 DEV-02 部分完成，其余待实现，见 13.3 的验证记录；外部网页同名功能不能直接勾选。
+
+| ID | 负责人 | 任务 | 依赖 | 完成条件 |
+|---|---|---|---|---|
+| DEV-01 | 全员 | 确认 GUI/JDK/构建/库与规则基线 | 无 | 三人统一环境与字段，不存在待选冲突版本 |
+| DEV-02 | A | 工程骨架、AppPaths、默认配置、Clock 注入 | 01 | 新机器可运行核心测试，路径不依赖 cwd |
+| DEV-03 | A | 六实体、枚举、校验与 ID 索引 | 02 | 非法字段/悬空引用被准确拒绝 |
+| DEV-04 | A | JsonCodec 与保存/恢复仓储 | 03 | 往返正确，写入失败保持旧状态 |
+| DEV-05 | A | 快照、门禁、提交协调器和变更通知 | 04 | 连点不会重复；偏好不覆盖账单 |
+| DEV-06 | B | 导航、记账草稿和可替换服务连接 | 01、03 | 主页面和二级页能往返保留草稿 |
+| DEV-07 | A+B | 新增/编辑/删除及元数据闭环 | 05、06 | 正常/失败/重启均验证 |
+| DEV-08 | C | BillQuery、排序与列表 DTO | 03 | 类型/分类/标签/关键词口径统一 |
+| DEV-09 | C | 周期分桶、每日聚合与比例 | 08 | 闰年、月边界、跨年周和除零用例通过 |
+| DEV-10 | C（B 集成） | 柱图与全年日历组件 | 06、09 | 命中返回明确桶/日期，可绘制局部占比 |
+| DEV-11 | B+C | 联动状态机与列表整合 | 08、09、10 | 所有事件按同一快照更新，无全历史误筛 |
+| DEV-12 | C | 一种确定 CSV 格式的预览适配 | 03、08 | 引号/编码/日期错误可定位，取消不写入 |
+| DEV-13 | C+A | 去重、批次、原子提交 | 05、12 | 过期预览处理正确，失败无部分导入 |
+| DEV-14 | B+C | 导入步骤页面与结果 | 06、12、13 | 预览可解释，合法重复可保留 |
+| DEV-15 | A+B | 启动恢复、退出、锁和异常界面 | 04、05、07 | 不静默丢数据，不在写入中退出 |
+| DEV-16 | 全员 | 完整联调、README、打包和新环境演示 | 07、11、14、15 | 核心验收通过，支持范围准确 |
+| EXT-01 | C+B | 其他平台/Excel | 14、依赖许可 | 样本解析正确，格式能力有记录 |
+| EXT-02 | 全员 | AI 建议 | 独立需求确认 | 未确认前不开发网络能力 |
+
+### 13.1 实施节奏
+
+先完成 DEV-01～05 的存储底座，同时 B 做页面骨架、C 做纯算法。随后优先接通一次真实新增并重启，再做编辑和元数据；不要等全部页面画好后才发现保存机制无法工作。
+
+接下来完成 DEV-08～11，使用可手算的小数据验证每根柱和每个日格。最后接导入，避免在账单模型和保存事务尚未稳定时批量产生错误数据。
+
+每个阶段结束演示一个闭环，记录未完成项；没有必要编造固定天数。实际日程按课程安排和三人空闲时间拆分，但依赖顺序不变。
+
+### 13.2 Definition of Done
+
+一个开发任务只有同时满足以下条件才可关闭：正常流程可用、错误有明确反馈、影响的持久化重启后正确、相关边界检查通过、接口和文档与实现一致、另一位成员完成检查。
+
+纯 UI 样式调整不必新写测试；金额、日期、事务、引用和导入等核心规则应有针对性自动测试。不要为 getter 或复制实现逻辑的断言制造“测试很多”的假象。
+
+### 13.3 本次基础初始化进度
+
+| 任务 | 状态 | 已完成与验证 | 剩余事项 |
+|---|---|---|---|
+| DEV-01 | 部分完成 | JDK 21、Maven/Wrapper、依赖与业务规则均已确认并配置 | 共享 Java 模型/DTO/Result/端口仍需团队评审 |
+| DEV-02 | 部分完成 | App、Swing 骨架、AppPaths、Maven/Wrapper 与 JUnit 入口已建立；路径/金额共 41 个测试通过 | 默认配置、Clock 装配、锁和生命周期未实现；未在新机器验收 |
+| DEV-06 | 待实现 | 已有三项导航占位，但不能视为完成页面或草稿机制 | 等待线框图与接口冻结；尚未进行 GUI 人工验收 |
+
+本机 JDK 21.0.12.1 / Maven 3.9.16 已通过 Wrapper test 和 clean verify：41 个用例，失败/错误/跳过均为 0。已检查主 JAR 的入口、Manifest 中全部运行时依赖存在且不包含 JUnit，并从不同工作目录执行 --help（退出 0）及空 --data-dir（退出 2）。测试只覆盖路径解析和金额工具，未启动 GUI、未验证完整业务/持久化；未更改 Git 暂存区。
+
+## 14. 测试数据和验收标准
+
+### 14.1 测试分层
+
+| 层级 | 测试内容 | 工具/方式 |
+|---|---|---|
+| 领域单测 | 金额、日期、分桶、筛选、占比、引用校验 | JUnit，纯内存 |
+| 应用单测 | 新增/编辑/删除、元数据联动、导入原子性 | 内存/故障仓储替身 |
+| 文件集成测试 | UTF-8 JSON、备份、损坏恢复、写入失败 | 临时数据目录，不碰真实账本 |
+| GUI 验收 | 导航、草稿、选择高亮、空态、错误、退出 | 固定样例人工操作 |
+| 交付验收 | 环境、启动路径、依赖、重启恢复 | 另一台符合要求的机器 |
+
+存储测试应能在“写 tmp、校验、备份、提交前”注入失败。单纯把目录设置只读不一定在所有系统有效，因此用文件操作抽象或可控故障注入验证路径，再补实际系统检查。
+
+### 14.2 必测用例
+
+| 编号 | 场景 | 断言 |
+|---|---|---|
+| MONEY-01 | 0.01、12、12.30 | 保存 1、1200、1230 分，显示两位小数 |
+| MONEY-02 | 0、负值、12.345、NaN、超上限 | 拒绝且不清草稿 |
+| META-01 | 切换分类、进入管理返回 | 标签和其他草稿字段保留 |
+| META-02 | 分类/标签重命名 | 历史账单按 ID 显示新名称 |
+| META-03 | 删除被引用分类（含内置分类） | 无合法替代项拒绝；合法时原子迁移并删除，失败全部回滚；重启不补回内置分类 |
+| META-04 | 删除被引用标签时保存失败 | 标签和账单引用全部保持原样 |
+| DATA-01 | 中文、引号、反斜杠、换行 | JSON 往返内容不变 |
+| DATA-02 | 成功新增后重启 | 账单存在，来源和关联不变 |
+| DATA-03 | 主文件损坏、备份有效 | 提示恢复，保留损坏原件 |
+| DATA-04 | 主文件缺失但备份存在 | 不误初始化空账本 |
+| DATA-05 | 高 schemaVersion | 不可写加载，不覆盖新数据 |
+| DATA-06 | 写入失败、重复点击 | 不提前刷新成功；不重复生成账单 |
+| DATA-07 | 偏好与账单修改接近发生 | 账单不被旧快照覆盖 |
+| DATA-08 | 双实例 | 第二实例无法写同一目录 |
+| DATE-01 | 2024 年全年 | 恰好 366 个真实日期，含 2 月 29 日 |
+| DATE-02 | 月初/月末不完整周 | 每日只属于一个桶，范围并集恰好为该月 |
+| DATE-03 | 跨年周 | 七日柱正确，日历年份切换有确定行为 |
+| LINK-01 | 年视图月支出 2000，某日支出 100 | 对应月柱高亮 5%，列表仅该日 |
+| LINK-02 | 年视图同日收入 1000/月收入 5000 | 对应月收入柱高亮 20%，与支出分别计算 |
+| LINK-03 | 零值桶/空年 | 不出现 NaN、不绘制虚假金额 |
+| LINK-04 | 月模式点其他月日格 | 自动切到该月并找到对应桶 |
+| LINK-05 | 公共筛选与清选择 | 三处口径一致，清选择回当前周期 |
+| LINK-06 | 连续快速筛选 | 旧后台结果不会覆盖最后一次筛选 |
+| IMPORT-01 | 引号逗号、字段换行、BOM | 记录解析正确，不误增行 |
+| IMPORT-02 | 不存在日期、未知类型、特殊交易 | 显示行级错误，不猜测入账 |
+| IMPORT-03 | 重复文件及文件内重复 | 两种候选都提示，可选择保留合法重复 |
+| IMPORT-04 | 预览后其他修改 | 提交复核并说明过期变化 |
+| IMPORT-05 | 导入保存失败 | 无部分账单、无成功批次，预览保留 |
+| IMPORT-06 | 100=80+5+15，重复10 | 计数等式成立，不重复累加重复数 |
+| IMPORT-07 | 取消或零条导入 | 无新批次，无新账单 |
+| UI-01 | 编辑后不符合旧筛选 | 返回原页并解释记录不可见原因 |
+| UI-02 | 保存中关闭、dirty 草稿关闭 | 可等待、取消退出，不提前结束进程 |
+
+### 14.3 可手算的联动样例
+
+建立一个独立测试账本：3 月 1 日收入 1000 元、支出 100 元；3 月 2 日收入 4000 元、支出 1900 元；其他日期无账单。所有记录先使用同一可兼容分类或分别使用明确收入/支出分类。
+
+年模式 3 月柱应为收入 5000、支出 2000；点 3 月 1 日后，收入 20%、支出 5%，列表两笔。切周模式后该日非零柱高亮 100%。再加入不同分类和标签，确认筛选前后的总额可以人工计算核对。
+
+该数据放在测试目录或显式演示账本，禁止在用户正常启动时自动混入。
+
+## 15. 开发运行、版本管理与交付
+
+### 15.1 工程建立后的 README 必须提供
+
+- 精确 JDK 版本、GUI 与依赖版本，不写“安装最新版即可”。
+- 获取代码、编译、测试、启动和打包命令。
+- 默认数据位置与 `--data-dir` 使用方式。
+- 实际支持的导入格式及脱敏样例。
+- 主文件损坏时的恢复方式、如何找到备份。
+- 已实现功能、已知限制、未实现扩展。
+
+已采用 Maven Wrapper。根 README 提供 test、clean verify、exec:java 和打包后运行命令；版本由 pom.xml 与 Wrapper 固定。当前产物为主 JAR + lib，仍需 Java 21，不声称已完成 Windows 安装包或新机器验收。
+
+### 15.2 Git 与协作
+
+统一执行 [贡献流程](../CONTRIBUTING.md)、[开发规范](development-standards.md)与 [Git 协作规范](git-workflow.md)。使用 main + 短期任务分支，例如 feature/dev-04-json-storage；提交采用 type(scope): 简述，合并前至少一名非作者评审。代码/构建变更通过 Wrapper clean verify，UI 变更附人工验收；纯文档变更检查链接、命令与差异。共享实体和 DTO 先对齐再改，不复制类型解决冲突。
+
+.gitignore 至少排除 target/build、IDE 个人配置、运行账本、备份、临时文件和日志。真实导出账单、个人路径和密钥不得提交。sample-data 与测试夹具只使用虚构内容。
+
+根 .editorconfig 与 .gitattributes 约定编码、缩进与换行；[变更评审模板](templates/change-request.md)和[可选提交模板](templates/commit-message.txt)已提供。没有自动安装 Git 钩子、启用远端保护或 CI，也不自动修改成员的 Git 配置。
+
+### 15.3 交付检查
+
+- [ ] 三人均能从干净工程构建并运行。
+- [ ] 运行目录变化不影响数据路径解析。
+- [ ] 打包后仍能读取资源，用户数据写到可写目录。
+- [ ] 账单、元数据、导入批次和偏好重启正确。
+- [ ] 核心边界测试通过，错误提示可理解。
+- [ ] 示例数据与真实账本明确隔离。
+- [ ] README 的导入支持范围与代码一致。
+- [ ] 在新环境完成“新增→分类标签→联动→编辑→导入→重启”演示。
+
+## 16. data.json 协议样例
+
+这是已确认首版字段基线对应的虚构 JSON 样例，不是真实账本，也不代表编解码器已经实现。timePrecision 已加入 Bill；当前无生产数据，schemaVersion 保持 1。后续实现必须严格检查精度字段及关联，不能仅依赖 JSON 可解析。
+
+```json
+{
+  "schemaVersion": 1,
+  "savedAt": "2026-11-16T12:00:00",
+  "bills": [
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "amountCent": 2850,
+      "type": "EXPENSE",
+      "occurredAt": "2026-11-15T12:10:00",
+      "timePrecision": "SECOND",
+      "merchantOrPurpose": "校园午餐",
+      "categoryId": "11111111-1111-4111-8111-111111111111",
+      "tagIds": ["22222222-2222-4222-8222-222222222222"],
+      "paymentMethod": "WECHAT",
+      "note": "与同学用餐",
+      "source": "MANUAL",
+      "importBatchId": null,
+      "dedupKey": null,
+      "createdAt": "2026-11-15T12:15:00",
+      "updatedAt": "2026-11-15T12:15:00"
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "amountCent": 1200,
+      "type": "EXPENSE",
+      "occurredAt": "2026-11-16T08:20:00",
+      "timePrecision": "SECOND",
+      "merchantOrPurpose": "校园早餐",
+      "categoryId": "11111111-1111-4111-8111-111111111111",
+      "tagIds": [],
+      "paymentMethod": "ALIPAY",
+      "note": "",
+      "source": "ALIPAY",
+      "importBatchId": "33333333-3333-4333-8333-333333333333",
+      "dedupKey": null,
+      "createdAt": "2026-11-16T11:59:00",
+      "updatedAt": "2026-11-16T11:59:00"
+    }
+  ],
+  "categories": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "餐饮",
+      "scope": "EXPENSE",
+      "iconKey": "utensils",
+      "colorHex": "#B97559",
+      "enabled": true,
+      "builtIn": false,
+      "sortOrder": 0,
+      "createdAt": "2026-11-14T09:00:00",
+      "updatedAt": "2026-11-14T09:00:00"
+    }
+  ],
+  "tags": [
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "name": "校园生活",
+      "colorHex": "#65846A",
+      "enabled": true,
+      "sortOrder": 0,
+      "createdAt": "2026-11-14T09:00:00",
+      "updatedAt": "2026-11-14T09:00:00"
+    }
+  ],
+  "importBatches": [
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "platform": "ALIPAY",
+      "fileName": "demo-alipay.csv",
+      "fileType": "CSV",
+      "importedAt": "2026-11-16T11:59:00",
+      "totalRows": 1,
+      "acceptedRows": 1,
+      "duplicateRows": 0,
+      "invalidRows": 0,
+      "skippedRows": 0,
+      "status": "SUCCESS"
+    }
+  ],
+  "settings": {
+    "lastViewMode": "MONTH",
+    "lastSelectedDate": "2026-11-16",
+    "lastCalendarMetric": "EXPENSE",
+    "lastCategoryId": null,
+    "lastTagIds": []
+  }
+}
+```
+
+该样例仅包含支出分类以简化关联展示，不是完整的首次启动配置。完整初始化按第 10 节提供收入/支出分类。
+
+## 17. 当前进度与后续更新
+
+### 17.1 真实状态
+
+- 已确认：JDK 21、Swing/AWT、Windows、StarFlow、com.starflow、Maven/Wrapper、Jackson/CSV/JUnit，以及第 2.2 节业务规则。
+- 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、JUnit 路径/金额测试及协作资料目录。
+- 待明确：具体成员认领、线框图细节、导入格式及特殊交易语义；AI/Excel/第三方主题后续单独安排。
+- 待提供：第一版线框图、网页原型、脱敏微信/支付宝导出样本。
+- 待实现：完整业务模型/服务、Clock 装配、默认配置、存储事务/锁、正式页面、统计与导入、带运行时的 Windows 打包。
+- 进度说明：环境与业务规则确认已完成；DEV-01 的共享接口评审、DEV-02 的默认配置/Clock 仍未完成。不能将基础工具测试通过当作完整业务完成。
+
+本仓库未提供旧文档所称的整理前备份或报告目录，因此不保留失效链接。原开发文档迁移到 docs/development.md；Git 暂存区由用户管理，不自动暂存、提交或清除原有变更。实际开发以决策记录中的已确认项及后续冻结基线为准。
+
+### 17.2 更新规则
+
+完成任务后，在第 13 节记录状态和验证结果；改接口同时修改调用方、DTO 和相关用例；改字段同时修改模型、JSON 样例和迁移策略；改联动同时修改状态表、算法和验收数据。
+
+不要只在文件末尾追加新结论而保留正文中的旧规则。任何“已实现”必须对应代码位置，任何“已验证”必须说明验证方式；待定功能继续明确标记，避免三个人依据不同版本开发。

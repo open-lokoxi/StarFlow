@@ -1,0 +1,7 @@
+# 格式：type(scope): 简要说明，scope 可选；把正式标题写在第一行注释之前。
+# 类型：feat / fix / refactor / test / docs / style / build / ci / chore / revert
+# 示例：fix(statistics): 修复跨年周日期分桶
+# 标题后空一行，可补充修改原因、兼容性和验证结果。
+# 关联任务：Refs: DEV-09
+# 破坏兼容时：标题加 !，正文写 BREAKING CHANGE: 及迁移方案。
+# 删除或保留这些注释均可；默认 Git 提交清理会移除注释行。

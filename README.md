@@ -1,0 +1,76 @@
+# 星记 StarFlow
+
+面向 Windows 的本地 Java 记账应用。首版使用 JDK 自带的 Swing/AWT，根包为 `com.starflow`；后续再引入第三方 UI 库美化。
+
+## 当前完成范围
+
+- Maven 单工程、官方 Maven Wrapper、JDK 21 编译约束和固定版本依赖。
+- EDT 启动入口、记一笔/账单详细/导入账单三项导航和 AI 区域占位，集中主题入口。
+- 默认数据目录与 `--data-dir` 参数解析；只解析路径，不创建或读写账本。
+- 人民币金额精确转换/格式化、`TimePrecision` 枚举和 JUnit 边界测试。
+- 开发规格、已确认决策、推荐分工和参考资料入口。
+
+当前是工程骨架，不是记账 MVP。完整实体/服务、存储事务、正式页面、统计与导入尚未实现；不使用模拟交易冒充真实数据。界面尚未人工验收。
+
+## 工具链与依赖
+
+| 项目 | 固定版本 / 要求 |
+|---|---|
+| JDK | 21；本次环境为 21.0.12.1；`JAVA_HOME` 必须指向 JDK 21 |
+| Maven | 3.9.16，通过 Wrapper 使用；不需要另行安装 Maven |
+| Maven Wrapper | 3.3.4，official only-script，分发包 SHA-256 已固定 |
+| Jackson | BOM 2.21.8，databind + jsr310；协议编解码实现尚未编写 |
+| Apache Commons CSV | 1.14.1；仅引入依赖，尚无平台适配器 |
+| JUnit Jupiter | BOM 6.1.3，仅用于测试 |
+
+版本集中在 `pom.xml`；没有引入 JavaFX、第三方主题库或 Excel 库。构建插件版本也已显式固定。首轮构建需要联网下载 Maven 和依赖，后续使用本地缓存；无全局 Maven 安装操作。
+
+## 构建、测试与运行
+
+以下命令在仓库根目录的 PowerShell 执行：
+
+```powershell
+java -version
+.\mvnw.cmd --version
+.\mvnw.cmd test
+.\mvnw.cmd clean verify
+java -jar .\target\starflow-0.1.0-SNAPSHOT.jar --help
+java -jar .\target\starflow-0.1.0-SNAPSHOT.jar
+```
+
+开发期也可运行 `.\mvnw.cmd compile exec:java`。在 IntelliJ 中打开根 `pom.xml` 或执行“添加为 Maven 项目”，选择 JDK 21、使用 Maven Wrapper；随后运行 `com.starflow.App`。`pom.xml` 是团队构建配置的唯一来源，不再手动添加库或各自维护一套依赖。
+
+`package`/`verify` 生成主 JAR 与同级 `target/lib/` 运行时依赖。复制运行产物时必须同时复制 JAR 和 `lib/`，保持相对位置。当前交付仍要求目标机安装 JDK/JRE 21，尚未生成带运行时的 Windows 安装包。
+
+测试运行在 headless 模式，不弹窗。目录测试仅使用临时目录；测试成功不代表业务/持久化或 GUI 已验收。输出目录和本地缓存不纳入 Git。
+
+本次已验证 Wrapper test 和 clean verify，41 个测试全部通过；打包后的 --help、非法参数退出码及 Manifest 依赖检查通过。验证时 Maven 下载和仓库缓存隔离在本项目 .build-tools，未安装全局 Maven。
+
+## 数据目录
+
+默认解析为 `%LOCALAPPDATA%/StarFlow/`。覆盖示例：
+
+```powershell
+java -jar .\target\starflow-0.1.0-SNAPSHOT.jar "--data-dir=C:/StarFlow-demo/我的账本"
+```
+
+显式目录必须为绝对路径，包含空格时把整个参数加引号。空值、相对路径、重复参数和未知参数会报错；默认环境变量缺失时不会退回当前工作目录。目录只做词法规范化，尚不检查权限或获取锁；路径显示在窗口底部状态提示的悬浮说明中。持久化阶段才会创建目录、检查权限及锁。
+
+## 资料入口
+
+开始协作前先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，其中汇总开发、分支、提交和评审流程。代码格式由 .editorconfig 与 .gitattributes 约定；尚未安装格式化器、提交钩子或自动 CI。
+
+| 内容 | 路径 | 当前状态 |
+|---|---|---|
+| 开发规格 | [docs/development.md](docs/development.md) | 工程与业务基线已确认，服务签名仍需团队评审 |
+| 决策记录 | [docs/decisions.md](docs/decisions.md) | 确认范围及未实现能力 |
+| 推荐分工 | [docs/collaboration.md](docs/collaboration.md) | 待组内认领 |
+| 开发规范 | [docs/development-standards.md](docs/development-standards.md) | 编码、架构、线程、数据与测试要求 |
+| Git 规范 | [docs/git-workflow.md](docs/git-workflow.md) | 分支、提交、暂存、评审和合并 |
+| 变更评审模板 | [docs/templates/change-request.md](docs/templates/change-request.md) | 平台无关，提交评审时填写 |
+| 第一版线框图 | [docs/design/wireframes/](docs/design/wireframes/README.md) | 正式页面开发前提供 |
+| 网页原型 | [docs/design/frontend-prototype/](docs/design/frontend-prototype/README.md) | 后续提供 |
+| 脱敏导入样本 | [docs/import-samples/](docs/import-samples/README.md) | 后续提供，样本默认不纳入 Git |
+| 导入支持说明 | [docs/import-formats.md](docs/import-formats.md) | 当前不支持任何导入格式 |
+
+原 `src/development.md` 已迁移，后续只维护 `docs/development.md`。没有修改 Git 暂存区或创建提交。下一步由成员认领 A/B/C，评审共享模型/接口并提供线框图，再开始完整页面与业务闭环开发。

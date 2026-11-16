@@ -1,29 +1,97 @@
-### IntelliJ IDEA ###
-out/
-!**/src/main/**/out/
-!**/src/test/**/out/
+### Maven / Java build outputs and local caches ###
+/target/
+/build/
+/out/
+/bin/
+/dist/
+/.build-tools/
+/.m2/
+*.class
+*.jar.original
+pom.xml.versionsBackup
+pom.xml.releaseBackup
+pom.xml.next
+pom.xml.tag
+pom.xml.branch
+release.properties
+dependency-reduced-pom.xml
 
-### Eclipse ###
-.apt_generated
-.classpath
-.factorypath
-.project
-.settings
-.springBeans
-.sts4-cache
-bin/
-!**/src/main/**/bin/
-!**/src/test/**/bin/
+# Keep pom.xml, .mvn/, mvnw and mvnw.cmd versioned.
+# Do not ignore all JARs: a future Maven Wrapper JAR may need tracking.
 
-### NetBeans ###
+### IntelliJ IDEA: retain shared project and team settings ###
+/.idea/*
+!/.idea/.gitignore
+!/.idea/misc.xml
+!/.idea/modules.xml
+!/.idea/vcs.xml
+!/.idea/codeStyles/
+!/.idea/inspectionProfiles/
+!/.idea/runConfigurations/
+*.iws
+
+# StarFlow.iml remains versioned; do not remove existing tracked IDE files.
+
+### Other IDE local state ###
+/.classpath
+/.project
+/.settings/
+/.factorypath
+/.apt_generated/
+/.springBeans
+/.sts4-cache/
 /nbproject/private/
 /nbbuild/
-/dist/
 /nbdist/
 /.nb-gradle/
+/.vscode/*
+!/.vscode/extensions.json
+!/.vscode/settings.json
+!/.vscode/tasks.json
+!/.vscode/launch.json
 
-### VS Code ###
-.vscode/
+### Local configuration and secrets ###
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+/.secrets/
 
-### Mac OS ###
+### Local ledger and private samples ###
+# Root-only names preserve similarly named fixtures in src/test/resources.
+/data.json
+/data.json.bak
+/data.json.tmp
+/data.json.bak.tmp
+/app.lock
+/data/
+/backups/
+/recovery/
+/runtime-data/
+/docs/import-samples/*
+!/docs/import-samples/README.md
+
+### Logs, JVM crash reports and heap dumps ###
+/logs/
+*.log
+*.log.*
+hs_err_pid*.log
+replay_pid*.log
+*.hprof
+*.jfr
+
+### Editor temporary files ###
+*~
+*.swp
+*.swo
+.#*
+
+### Windows / macOS metadata ###
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
 .DS_Store
+._*
