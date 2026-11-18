@@ -2,9 +2,18 @@
 
 本文是团队开发入口。适用于三位成员及辅助开发工具；业务行为以开发规格和决策记录为准，不能用编码便利代替需求确认。
 
+## 新成员从克隆到开工
+
+1. 接受 GitHub 仓库成员邀请，安装 Git for Windows 和 JDK 21；按 [README 新成员首次准备](README.md#新成员首次准备)配置 `JAVA_HOME` 并验证 Java。
+2. 直接克隆团队仓库，不要 fork：`git clone https://github.com/open-lokoxi/StarFlow.git`。进入克隆目录后运行 `.\mvnw.cmd clean verify`；首次构建需要联网下载 Maven 和依赖。
+3. 在[初始化分工表](docs/collaboration.md)登记 GitHub 用户名和长期角色；每个具体开发任务另在[开发任务跟踪表](docs/collaboration.md#开发任务跟踪表)登记负责人、协作者、分支、PR、互审人和状态。
+4. 按 [Git 协作步骤](docs/git-workflow.md)从最新 `main` 创建一个短期任务分支，在自己的分支提交并推送，再通过 Pull Request 请求评审和合并。
+
+仓库成员具有直接读写权限只代表可以访问和推送分支，不代表应直接推送 `main`。本团队约定所有任务通过 Pull Request 合并；当前远端是否启用了分支保护或必需审批尚未核实，成员需按团队流程自律。
+
 ## 阅读顺序
 
-1. [README](README.md)：环境、构建、运行与当前能力。
+1. [README](README.md)：新成员环境、构建、运行与当前能力。
 2. [开发规范](docs/development-standards.md)：编码、分层、线程、数据及测试规则。
 3. [Git 协作与提交规范](docs/git-workflow.md)：分支、提交、评审与合并。
 4. [分工说明](docs/collaboration.md)：A/B/C 职责及共享文件交接。
@@ -21,7 +30,7 @@
 5. 使用约定格式提交，按[变更评审模板](docs/templates/change-request.md)写明影响和验证结果，请至少另一名成员评审。
 6. 评审通过、验证完成后再合入 main；合并不等于整个 DEV 任务完成，仍须满足开发文档中的完成条件。
 
-当前尚未确定成员对应的 A/B/C。初始化阶段已经存在的本地修改和暂存内容必须先由所有者检查，不得为满足流程擅自重置、取消暂存或覆盖。
+当前成员对应的 A/B/C 由组内通过 PR 在[初始化分工表](docs/collaboration.md)中登记。每个具体开发任务在独立的开发任务跟踪表中维护，不把短期分支或任务进度填入角色表。初始化阶段已经存在的本地修改和暂存内容必须先由所有者检查，不得为满足流程擅自重置、取消暂存或覆盖。
 
 ## 最小交付清单
 

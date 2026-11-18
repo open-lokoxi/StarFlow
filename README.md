@@ -25,6 +25,27 @@
 
 版本集中在 `pom.xml`；没有引入 JavaFX、第三方主题库或 Excel 库。构建插件版本也已显式固定。首轮构建需要联网下载 Maven 和依赖，后续使用本地缓存；无全局 Maven 安装操作。
 
+## 新成员首次准备
+
+1. 接受 GitHub 仓库成员邀请，并安装 Git for Windows。
+2. 安装包含 `javac` 的 JDK 21（不要只装 JRE）。在 Windows 用户环境变量中将 `JAVA_HOME` 设置为 JDK 安装目录（不包含 `bin`），并将 `%JAVA_HOME%\bin` 加入 `Path`。保存后重新打开 PowerShell。
+3. 在 PowerShell 验证 Java 版本，并克隆团队仓库。团队成员直接从同一个 GitHub 仓库克隆，不使用 fork：
+
+```powershell
+java -version
+javac -version
+$env:JAVA_HOME
+Test-Path (Join-Path $env:JAVA_HOME 'bin\javac.exe')
+git clone https://github.com/open-lokoxi/StarFlow.git
+Set-Location .\StarFlow
+.\mvnw.cmd --version
+.\mvnw.cmd clean verify
+```
+
+`java -version` 和 `javac -version` 都应显示 21，`Test-Path` 应返回 `True`。如果检查失败，请在 Windows“环境变量”设置中修正 `JAVA_HOME` 和 `Path`，然后重新打开 PowerShell。最后两条 Maven 命令会通过 Wrapper 获取指定 Maven 和依赖；首次运行需要网络。若 Maven 报告 Java 版本不符，先检查 `JAVA_HOME`，不要另装全局 Maven，也不要在 IDE 中单独改依赖。
+
+第一次协作先通过 PR 在[初始化分工表](docs/collaboration.md)登记 GitHub 账号和长期角色；之后每项开发任务在独立的[开发任务跟踪表](docs/collaboration.md#开发任务跟踪表)登记负责人、协作者、分支、PR 和互审人，并按[Git 协作步骤](docs/git-workflow.md)完成评审与合并。不要直接向 `main` 推送。
+
 ## 构建、测试与运行
 
 以下命令在仓库根目录的 PowerShell 执行：
@@ -44,7 +65,7 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar
 
 测试运行在 headless 模式，不弹窗。目录测试仅使用临时目录；测试成功不代表业务/持久化或 GUI 已验收。输出目录和本地缓存不纳入 Git。
 
-本次已验证 Wrapper test 和 clean verify，41 个测试全部通过；打包后的 --help、非法参数退出码及 Manifest 依赖检查通过。验证时 Maven 下载和仓库缓存隔离在本项目 .build-tools，未安装全局 Maven。
+验证记录（2026-11-16）：Wrapper test 和 clean verify 的 41 个测试全部通过；打包后的 --help、非法参数退出码及 Manifest 依赖检查通过。该记录不是本次新成员机器上的验证结果；验证时 Maven 下载和仓库缓存隔离在本项目 .build-tools，未安装全局 Maven。
 
 ## 数据目录
 
@@ -68,9 +89,9 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar "--data-dir=C:/StarFlow-demo/我�
 | 开发规范 | [docs/development-standards.md](docs/development-standards.md) | 编码、架构、线程、数据与测试要求 |
 | Git 规范 | [docs/git-workflow.md](docs/git-workflow.md) | 分支、提交、暂存、评审和合并 |
 | 变更评审模板 | [docs/templates/change-request.md](docs/templates/change-request.md) | 平台无关，提交评审时填写 |
-| 第一版线框图 | [docs/design/wireframes/](docs/design/wireframes/README.md) | 正式页面开发前提供 |
+| 第一版线框图 | [docs/design/wireframes/](docs/design/wireframes/README.md) | 已提交 SVG 源文件与 PNG 预览；页面细节仍需实现时核对 |
 | 网页原型 | [docs/design/frontend-prototype/](docs/design/frontend-prototype/README.md) | 后续提供 |
 | 脱敏导入样本 | [docs/import-samples/](docs/import-samples/README.md) | 后续提供，样本默认不纳入 Git |
 | 导入支持说明 | [docs/import-formats.md](docs/import-formats.md) | 当前不支持任何导入格式 |
 
-原 `src/development.md` 已迁移，后续只维护 `docs/development.md`。没有修改 Git 暂存区或创建提交。下一步由成员认领 A/B/C，评审共享模型/接口并提供线框图，再开始完整页面与业务闭环开发。
+原 `src/development.md` 已迁移，后续只维护 `docs/development.md`。下一步由成员在[初始化分工表](docs/collaboration.md)填写 GitHub 账号并确认长期角色；再逐项认领开发任务、共同评审共享模型/接口。B 可先依据已提交线框图推进不绑定模型的页面布局。

@@ -1,6 +1,6 @@
 # 决策记录
 
-更新：2026-11-16。用户已确认 JDK 21、Maven + Wrapper、Jackson、Apache Commons CSV、JUnit，并接受上一轮业务建议。确认规则不等于相应功能已经实现。
+更新：2026-11-18。用户已确认 JDK 21、Maven + Wrapper、Jackson、Apache Commons CSV、JUnit，并接受上一轮业务建议。确认规则不等于相应功能已经实现。
 
 ## 已确认事项
 
@@ -15,7 +15,7 @@
 | 币种 | 人民币单币种 |
 | 内置分类 | 与普通分类一样允许改名、停用、删除；不因 builtIn=true 设置保护 |
 | 数据路径 | 默认 %LOCALAPPDATA%/StarFlow，允许 --data-dir=<绝对路径> 覆盖 |
-| 分工与资料 | 具体成员待认领；线框图、原型、脱敏账单样本待用户提供 |
+| 分工与资料 | A/B/C 对应 GitHub 账号待登记；第一版线框图已提交；网页原型和脱敏账单样本待提供 |
 
 Maven 分发包通过官方 Maven Central 获取，下载后核对 SHA-512，并将 SHA-256 固定在 Wrapper 配置。构建使用 only-script Wrapper，无需全局安装 Maven。Jackson 保留 2.x 的 com.fasterxml.jackson API 系列，不混用其他主版本类型。具体版本以 pom.xml 为准，不使用浮动版本。
 
@@ -62,8 +62,8 @@ Maven 分发包通过官方 Maven Central 获取，下载后核对 SHA-512，并
 
 ## 仍需提供或另行决定
 
-- A/B/C 角色对应的成员姓名。
-- 第一版线框图与后续网页原型。
+- A/B/C 初始角色对应的 GitHub 账号。
+- 后续网页原型。
 - 脱敏微信/支付宝样本及特殊交易的明确语义。
 - 后续主题库、AI 功能、Excel 扩展和 Windows 安装包形式；未在本轮承诺。
 
