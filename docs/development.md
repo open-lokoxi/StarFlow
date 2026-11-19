@@ -1042,12 +1042,12 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 ### 17.1 真实状态
 
 - 已确认：JDK 21、Swing/AWT、Windows、StarFlow、com.starflow、Maven/Wrapper、Jackson/CSV/JUnit，以及第 2.2 节业务规则。
-- 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、JUnit 路径/金额测试及协作资料目录。
+- 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、可注入 Clock、默认 9 类配置、六实体与引用校验、AppSnapshot ID 索引及对应 JUnit 测试。
 - 待明确：具体成员认领、线框图中未定义的交互细节、导入格式及特殊交易语义；AI/Excel/第三方主题后续单独安排。
 - 已提供：第一版线框图 SVG 源文件和 PNG 预览。
 - 待提供：网页原型、脱敏微信/支付宝导出样本。
 - 待实现：完整业务模型/服务、Clock 装配、默认配置、存储事务/锁、正式页面、统计与导入、带运行时的 Windows 打包。
-- 进度说明：环境与业务规则确认已完成；DEV-01 的共享接口评审、DEV-02 的默认配置/Clock 仍未完成。不能将基础工具测试通过当作完整业务完成。
+- 进度说明：环境与业务规则确认已完成；DEV-02 的默认配置/Clock 和 DEV-03 的实体/校验已完成，当前分支待评审。DEV-01 的共享接口评审仍需团队确认；不能将领域测试通过当作完整存储或业务闭环完成。
 
 本仓库未提供旧文档所称的整理前备份或报告目录，因此不保留失效链接。原开发文档迁移到 docs/development.md；Git 暂存区由用户管理，不自动暂存、提交或清除原有变更。实际开发以决策记录中的已确认项及后续冻结基线为准。
 
