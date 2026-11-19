@@ -34,7 +34,7 @@ git pull --ff-only origin main
 .\mvnw.cmd clean verify
 ```
 
-如果 `git status --short` 有输出，先弄清楚这些改动属于谁；不要 reset、clean、stash 或覆盖不认识的内容。构建通过后，三人先商量长期角色，再按[初始化分工表](collaboration.md#初始化分工表)登记 GitHub 账号。为避免冲突，首次由一名成员创建 `docs/team-assignments` 分支，一次性填写三人的账号并发 PR；另一名成员评审并合并后，其他成员再同步 `main`。此表只记录长期角色，不记录具体任务状态、互审安排或任务分支。
+如果 `git status --short` 有输出，先弄清楚这些改动属于谁；不要 reset、clean、stash 或覆盖不认识的内容。构建通过后，三人先商量长期角色，再按[初始化分工表](collaboration.md#初始化分工表)登记 GitHub 账号。首次由一名成员创建 `docs/team-assignments` 汇总分支；其他成员各自从汇总分支的最新提交创建个人登记分支（如 `docs/b-role-registration`），只改自己的行，推送后合并回汇总分支。不要同时直接推送公共汇总分支。三人信息齐全后，再从汇总分支向 `main` 发 PR，由非作者成员评审并合并，其他成员再同步 `main`。此表只记录长期角色，不记录具体任务状态、互审安排或任务分支。
 
 首次提交前检查 Git 作者信息：
 
