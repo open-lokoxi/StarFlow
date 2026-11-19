@@ -20,7 +20,7 @@ public final class StarFlowWindow {
     private final JPanel pages = new JPanel(pageLayout);
     private final ButtonGroup navigationGroup = new ButtonGroup();
 
-    public StarFlowWindow(String dataDirectory) {
+    public StarFlowWindow(String dataDirectory, int categoryCount) {
         requireEventDispatchThread();
         frame = new JFrame("星记 StarFlow · 项目骨架");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -44,7 +44,8 @@ public final class StarFlowWindow {
         content.add(navigation, BorderLayout.WEST);
         content.add(pages, BorderLayout.CENTER);
 
-        JLabel status = new JLabel("仅验证导航；不读写账本，正式布局等待线框图。", SwingConstants.CENTER);
+        JLabel status = new JLabel("仅验证导航；已装配 " + categoryCount + " 个默认分类，不读写账本。",
+                SwingConstants.CENTER);
         status.setToolTipText("已解析的数据目录（尚未加载）：" + dataDirectory);
         status.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         content.add(status, BorderLayout.SOUTH);

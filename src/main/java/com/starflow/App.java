@@ -1,6 +1,9 @@
 package com.starflow;
 
+import com.starflow.bootstrap.AppClock;
+import com.starflow.bootstrap.AppContext;
 import com.starflow.bootstrap.AppPaths;
+import com.starflow.bootstrap.StarFlowApplication;
 import com.starflow.ui.StarFlowWindow;
 import com.starflow.ui.theme.ThemeManager;
 
@@ -14,7 +17,7 @@ public final class App {
         if (args.length == 1 && "--help".equals(args[0])) {
             System.out.println("StarFlow / 星记：Swing 导航骨架");
             System.out.println("用法：java -jar starflow-0.1.0-SNAPSHOT.jar [--data-dir=<绝对路径>]");
-            System.out.println("默认目录：%LOCALAPPDATA%/StarFlow；当前只解析目录，不创建或读写账本。");
+            System.out.println("默认目录：%LOCALAPPDATA%/StarFlow；当前只装配内存默认数据，不创建或读写账本。");
             return;
         }
 
@@ -27,9 +30,11 @@ public final class App {
             return;
         }
 
+        AppContext context = StarFlowApplication.start(AppClock.systemDefault());
         SwingUtilities.invokeLater(() -> {
             ThemeManager.applySystemTheme();
-            new StarFlowWindow(paths.dataDirectory().toString()).show();
+            new StarFlowWindow(paths.dataDirectory().toString(),
+                    context.snapshot().data().categories().size()).show();
         });
     }
 }
