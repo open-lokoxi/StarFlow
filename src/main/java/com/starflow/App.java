@@ -4,6 +4,8 @@ import com.starflow.bootstrap.AppPaths;
 import com.starflow.ui.StarFlowWindow;
 import com.starflow.ui.theme.ThemeManager;
 
+import java.time.Clock;
+
 import javax.swing.SwingUtilities;
 
 public final class App {
@@ -29,7 +31,7 @@ public final class App {
 
         SwingUtilities.invokeLater(() -> {
             ThemeManager.applySystemTheme();
-            new StarFlowWindow(paths.dataDirectory().toString()).show();
+            new StarFlowWindow(paths.dataDirectory().toString(), Clock.systemDefaultZone()).show();
         });
     }
 }
