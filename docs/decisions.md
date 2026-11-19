@@ -45,6 +45,8 @@ Maven 分发包通过官方 Maven Central 获取，下载后核对 SHA-512，并
 
 ## 当前实现事实
 
+2026-11-19 DEV-05 补充：应用层采用 sealed `Result<T>`（Success/Failure）表达业务结果，Failure 保留错误码、字段错误、可选行列定位和技术原因。`SnapshotStore` 持有当前已提交快照，读取不经过写门禁；`CommitCoordinator` 在非阻塞单事务门禁内执行“基于最新快照构建候选 → 完整校验 → 保存 → 安装快照 → revision + 1 → 同步通知”。重复提交返回 BUSY，不排队等待；保存失败时旧快照引用、数据和 revision 不变。`commitSettings(UnaryOperator<Settings>)` 在门禁内基于最新快照重放偏好变更，避免旧偏好覆盖较新的账单提交。监听器失败随成功结果返回，不把已写盘提交误报为失败。
+
 2026-11-19 A 阶段补充：DEV-02 的默认配置、Clock 注入和内存装配已完成；DEV-03 的六实体、枚举、领域校验、UUID 索引与引用完整性已冻结。默认分类只在首次初始化工厂中创建，不生成模拟账单。实体使用 `DomainValidationException` 表示字段或领域约束失败，应用层后续统一转换为 `Result`。
 
 - 已建立 Maven 工程、官方 Wrapper、固定依赖和插件、JDK 21 / Maven 版本检查。
