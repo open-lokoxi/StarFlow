@@ -52,4 +52,8 @@ public record AppPaths(Path dataDirectory) {
     public Path lockFile() {
         return dataDirectory.resolve("app.lock");
     }
+
+    public Path draftFile() {
+        return dataDirectory.resolve("draft.json");
+    }
 }

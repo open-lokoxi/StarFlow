@@ -4,11 +4,17 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 
+import com.starflow.application.result.Result;
 import com.starflow.domain.validation.Money;
 
 public final class EntryDraftValidator {
+    private static final DateTimeFormatter STRICT_TIME_FORMAT =
+            DateTimeFormatter.ofPattern("HH:mm:ss").withResolverStyle(ResolverStyle.STRICT);
+
     private EntryDraftValidator() {
     }
 
@@ -33,7 +39,7 @@ public final class EntryDraftValidator {
 
         if (time != null && !time.isBlank()) {
             try {
-                LocalTime.parse(time);
+                LocalTime.parse(time, STRICT_TIME_FORMAT);
             } catch (DateTimeParseException exception) {
                 result.timeError("时间格式应为 HH:mm:ss；留空表示只记录日期。");
             }
@@ -47,6 +53,24 @@ public final class EntryDraftValidator {
         }
 
         return result.build();
+    }
+
+    public static ValidationResult fromFailure(Result.Failure<?> failure) {
+        java.util.Objects.requireNonNull(failure, "failure");
+        String amountError = "";
+        String dateError = "";
+        String timeError = "";
+        String purposeError = "";
+        for (var fieldError : failure.fieldErrors()) {
+            switch (fieldError.field()) {
+                case "amount", "amountCent" -> amountError = fieldError.message();
+                case "occurredAt", "date" -> dateError = fieldError.message();
+                case "time", "timePrecision" -> timeError = fieldError.message();
+                case "merchantOrPurpose", "purpose" -> purposeError = fieldError.message();
+                default -> { }
+            }
+        }
+        return new ValidationResult(amountError, dateError, timeError, purposeError);
     }
 
     public record ValidationResult(String amountError, String dateError,

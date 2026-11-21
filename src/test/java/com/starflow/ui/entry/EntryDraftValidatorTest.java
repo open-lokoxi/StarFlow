@@ -75,6 +75,33 @@ class EntryDraftValidatorTest {
     }
 
     @Test
+    void rejectsTimeWithoutSeconds() {
+        EntryDraftValidator.ValidationResult result = EntryDraftValidator.validate(
+                "12", "2026-11-19", "08:30", "午餐", FIXED_CLOCK);
+
+        assertFalse(result.isValid());
+        assertFalse(result.timeError().isEmpty());
+    }
+
+    @Test
+    void rejectsTimeWithFractionalSeconds() {
+        EntryDraftValidator.ValidationResult result = EntryDraftValidator.validate(
+                "12", "2026-11-19", "08:30:15.5", "午餐", FIXED_CLOCK);
+
+        assertFalse(result.isValid());
+        assertFalse(result.timeError().isEmpty());
+    }
+
+    @Test
+    void rejectsOutOfRangeTime() {
+        EntryDraftValidator.ValidationResult result = EntryDraftValidator.validate(
+                "12", "2026-11-19", "24:00:00", "午餐", FIXED_CLOCK);
+
+        assertFalse(result.isValid());
+        assertFalse(result.timeError().isEmpty());
+    }
+
+    @Test
     void acceptsPurposeWithOneHundredCodePoints() {
         String purpose = "记".repeat(100);
         EntryDraftValidator.ValidationResult result = EntryDraftValidator.validate(
