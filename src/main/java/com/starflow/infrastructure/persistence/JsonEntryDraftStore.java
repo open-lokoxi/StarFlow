@@ -6,16 +6,17 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.Objects;
+import java.util.Optional;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.starflow.application.entry.EntryDraft;
 import com.starflow.application.entry.EntryDraftStore;
-import com.starflow.application.entry.EntryService;
 import com.starflow.application.persistence.StorageException;
 import com.starflow.bootstrap.AppPaths;
+import com.starflow.domain.enums.BillType;
 
 /**
  * 独立 JSON 草稿文件；不参与账本快照，也不读写 data.json。
@@ -25,8 +26,6 @@ public final class JsonEntryDraftStore implements EntryDraftStore {
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
             .build();
-    private static final String TEMP_FILE_NAME = "draft.json.tmp";
-
     private final AppPaths paths;
 
     public JsonEntryDraftStore(AppPaths paths) {
@@ -34,22 +33,31 @@ public final class JsonEntryDraftStore implements EntryDraftStore {
     }
 
     @Override
-    public EntryService.EntryDraft load() {
+    public Optional<EntryDraft> load() {
         Path file = paths.draftFile();
-        if (!Files.exists(file)) {
-            return null;
+        try {
+            if (!Files.exists(file)) {
+                if (Files.notExists(file)) {
+                    return Optional.empty();
+                }
+                throw new StorageException(StorageException.StorageFailure.READ_FAILED,
+                        "无法确认草稿文件是否存在。");
+            }
+        } catch (SecurityException exception) {
+            throw new StorageException(StorageException.StorageFailure.READ_FAILED,
+                    "无法检查草稿文件状态。", exception);
         }
         String json;
         try {
             json = Files.readString(file, StandardCharsets.UTF_8);
-        } catch (IOException exception) {
+        } catch (IOException | SecurityException exception) {
             throw new StorageException(StorageException.StorageFailure.READ_FAILED,
                     "无法读取草稿文件。", exception);
         }
         try {
             EntryDraftJson value = JSON.readValue(json, EntryDraftJson.class);
-            return new EntryService.EntryDraft(value.type(), value.amount(), value.date(),
-                    value.time(), value.purpose(), value.paymentMethod(), value.note());
+            return Optional.of(new EntryDraft(value.type(), value.amount(), value.date(),
+                    value.time(), value.purpose(), value.paymentMethod(), value.note()));
         } catch (JsonProcessingException | RuntimeException exception) {
             throw new StorageException(StorageException.StorageFailure.INVALID_DATA,
                     "草稿文件无效。", exception);
@@ -57,25 +65,30 @@ public final class JsonEntryDraftStore implements EntryDraftStore {
     }
 
     @Override
-    public void save(EntryService.EntryDraft draft) {
+    public void save(EntryDraft draft) {
         Objects.requireNonNull(draft, "draft");
         String json;
         try {
-            json = JSON.writeValueAsString(new EntryDraftJson(draft.type(), draft.amount(),
-                    draft.date(), draft.time(), draft.purpose(), draft.paymentMethod(), draft.note()));
+            json = JSON.writeValueAsString(new EntryDraftJson(draft));
         } catch (JsonProcessingException exception) {
             throw new StorageException(StorageException.StorageFailure.WRITE_FAILED,
                     "草稿无法编码为 JSON。", exception);
         }
 
         Path directory = paths.dataDirectory();
-        Path temp = directory.resolve(TEMP_FILE_NAME);
+        Path temp = null;
         Path file = paths.draftFile();
+        StorageException writeFailure = null;
         try {
             Files.createDirectories(directory);
-            Files.writeString(temp, json, StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.WRITE);
+            temp = Files.createTempFile(directory, "draft-", ".tmp");
+            Files.writeString(temp, json, StandardCharsets.UTF_8);
+            EntryDraftJson roundTrip = JSON.readValue(
+                    Files.readString(temp, StandardCharsets.UTF_8), EntryDraftJson.class);
+            if (!new EntryDraftJson(draft).equals(roundTrip)) {
+                throw new StorageException(StorageException.StorageFailure.WRITE_FAILED,
+                        "草稿临时文件校验失败，旧草稿保持不变。");
+            }
             try {
                 Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
@@ -83,14 +96,31 @@ public final class JsonEntryDraftStore implements EntryDraftStore {
                 throw new StorageException(StorageException.StorageFailure.WRITE_FAILED,
                         "文件系统不支持原子替换，草稿未写入。", exception);
             }
+        } catch (StorageException exception) {
+            writeFailure = exception;
+            throw exception;
         } catch (IOException exception) {
-            throw new StorageException(StorageException.StorageFailure.WRITE_FAILED,
+            writeFailure = new StorageException(StorageException.StorageFailure.WRITE_FAILED,
                     "保存草稿失败。", exception);
+            throw writeFailure;
+        } catch (SecurityException exception) {
+            writeFailure = new StorageException(StorageException.StorageFailure.WRITE_FAILED,
+                    "无法访问草稿存储目录。", exception);
+            throw writeFailure;
         } finally {
-            try {
-                Files.deleteIfExists(temp);
-            } catch (IOException ignored) {
-                // 清理失败不掩盖已经发生的写入结果。
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException | SecurityException exception) {
+                    StorageException cleanupFailure = new StorageException(
+                            StorageException.StorageFailure.WRITE_FAILED,
+                            "清理草稿临时文件失败。", exception);
+                    if (writeFailure != null) {
+                        writeFailure.addSuppressed(cleanupFailure);
+                    } else {
+                        throw cleanupFailure;
+                    }
+                }
             }
         }
     }
@@ -99,19 +129,34 @@ public final class JsonEntryDraftStore implements EntryDraftStore {
     public void clear() {
         try {
             Files.deleteIfExists(paths.draftFile());
-        } catch (IOException exception) {
+        } catch (IOException | SecurityException exception) {
             throw new StorageException(StorageException.StorageFailure.WRITE_FAILED,
                     "删除草稿文件失败。", exception);
         }
     }
 
     private record EntryDraftJson(
-            com.starflow.domain.enums.BillType type,
+            BillType type,
             String amount,
             String date,
             String time,
             String purpose,
             String paymentMethod,
             String note) {
+
+        private EntryDraftJson {
+            Objects.requireNonNull(type, "type");
+            Objects.requireNonNull(amount, "amount");
+            Objects.requireNonNull(date, "date");
+            Objects.requireNonNull(time, "time");
+            Objects.requireNonNull(purpose, "purpose");
+            Objects.requireNonNull(paymentMethod, "paymentMethod");
+            Objects.requireNonNull(note, "note");
+        }
+
+        private EntryDraftJson(EntryDraft draft) {
+            this(draft.type(), draft.amount(), draft.date(), draft.time(), draft.purpose(),
+                    draft.paymentMethod(), draft.note());
+        }
     }
 }

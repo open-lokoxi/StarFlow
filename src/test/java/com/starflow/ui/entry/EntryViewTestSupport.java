@@ -63,6 +63,17 @@ public final class EntryViewTestSupport {
         throw new IllegalStateException("Save button not found");
     }
 
+    public static AbstractButton button(EntryView entryView, String text) {
+        List<AbstractButton> buttons = new ArrayList<>();
+        collectButtons(entryView, buttons);
+        for (AbstractButton button : buttons) {
+            if (text.equals(button.getText())) {
+                return button;
+            }
+        }
+        throw new IllegalStateException("Button not found: " + text);
+    }
+
     private static List<JTextField> textFields(EntryView entryView) {
         List<JTextField> fields = new ArrayList<>();
         collectTextFields(entryView, fields);

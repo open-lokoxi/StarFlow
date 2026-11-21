@@ -5,10 +5,17 @@ import java.util.function.IntSupplier;
 
 import com.starflow.ui.entry.EntryView;
 
-/**
- * 记一笔离开/关闭的交互状态；不依赖窗口，便于在 headless 环境验证。
- */
+/** Decides how a pending entry draft must be handled before leaving its page. */
 final class EntryNavigationController {
+    enum LeaveDecision {
+        PROCEED,
+        SAVE,
+        DISCARD,
+        CANCEL,
+        BUSY,
+        CLEANUP_REQUIRED
+    }
+
     private final EntryView entryView;
     private final IntSupplier draftAction;
 
@@ -17,23 +24,20 @@ final class EntryNavigationController {
         this.draftAction = Objects.requireNonNull(draftAction, "draftAction");
     }
 
-    /**
-     * 返回 true 表示可以离开或关闭；false 表示用户选择继续编辑或草稿未能保留。
-     */
-    boolean confirmLeaveDraft() {
-        if (entryView.isSubmitting()) {
-            return false;
+    LeaveDecision requestLeave() {
+        if (entryView.isBusy()) {
+            return LeaveDecision.BUSY;
         }
-        if (!entryView.hasDirtyDraft()) {
-            return true;
+        if (entryView.hasUnresolvedDraftCleanup()) {
+            return LeaveDecision.CLEANUP_REQUIRED;
         }
-        int choice = draftAction.getAsInt();
-        if (choice == 0) {
-            return entryView.keepDraft();
+        if (!entryView.hasPendingDraft()) {
+            return LeaveDecision.PROCEED;
         }
-        if (choice == 1) {
-            return entryView.discardDraft();
-        }
-        return false;
+        return switch (draftAction.getAsInt()) {
+            case 0 -> LeaveDecision.SAVE;
+            case 1 -> LeaveDecision.DISCARD;
+            default -> LeaveDecision.CANCEL;
+        };
     }
 }

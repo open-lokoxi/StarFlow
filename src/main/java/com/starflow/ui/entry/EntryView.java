@@ -6,10 +6,12 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.time.Clock;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -23,16 +25,18 @@ import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
-import com.starflow.application.entry.EntryDraftStore;
+import com.starflow.application.entry.EntryDraft;
+import com.starflow.application.entry.EntryDraftService;
 import com.starflow.application.entry.EntryService;
 import com.starflow.application.entry.UnavailableEntryService;
+import com.starflow.application.persistence.StorageException;
 import com.starflow.application.result.ErrorCode;
 import com.starflow.application.result.Result;
 import com.starflow.domain.enums.BillType;
-import com.starflow.application.persistence.StorageException;
 
 public final class EntryView extends JPanel {
     private static final String DRAFT_NOT_SAVED_MESSAGE = "当前草稿仍在页面中，尚未写入账本。";
+    private static final System.Logger LOGGER = System.getLogger(EntryView.class.getName());
 
     private final Clock clock;
     private final JLabel amountError = errorLabel();
@@ -50,76 +54,61 @@ public final class EntryView extends JPanel {
     private final JTextField paymentMethodField = new JTextField();
     private final JTextArea noteArea = new JTextArea(4, 30);
     private final EntryService entryService;
-    private final EntryDraftStore draftStore;
-    private final ExecutorService submissionExecutor;
+    private final EntryDraftService draftService;
+    private final ExecutorService backgroundExecutor;
     private final JButton saveButton;
     private final JButton validateButton = new JButton("检查草稿");
+    private final JButton retryCleanupButton = new JButton("重试清理已提交草稿");
+    private final List<JComponent> editableControls;
 
     private String savedDate = "";
     private BillType savedType = BillType.EXPENSE;
+    private boolean persistedDraftPresent;
+    private boolean draftLoadFailed;
+    private boolean cleanupPending;
+    private volatile boolean busy;
     private volatile boolean submitting;
-    private Runnable submissionFinished = () -> { };
+    private Runnable operationFinished = () -> { };
 
     public EntryView(Clock clock) {
-        this(clock, new UnavailableEntryService());
+        this(clock, new UnavailableEntryService(), null);
     }
 
     public EntryView(Clock clock, EntryService entryService) {
-        this(clock, entryService, null, Executors.newSingleThreadExecutor(task -> {
-            Thread thread = new Thread(task, "starflow-entry-submit");
+        this(clock, entryService, null);
+    }
+
+    public EntryView(Clock clock, EntryService entryService, EntryDraftService draftService) {
+        this(clock, entryService, draftService, Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "starflow-entry-background");
             thread.setDaemon(true);
             return thread;
         }));
     }
 
-    public EntryView(Clock clock, EntryService entryService, EntryDraftStore draftStore) {
-        this(clock, entryService, draftStore, Executors.newSingleThreadExecutor(task -> {
-            Thread thread = new Thread(task, "starflow-entry-submit");
-            thread.setDaemon(true);
-            return thread;
-        }));
-    }
-
-    EntryView(Clock clock, EntryService entryService, EntryDraftStore draftStore,
-              ExecutorService submissionExecutor) {
+    EntryView(Clock clock, EntryService entryService, EntryDraftService draftService,
+              ExecutorService backgroundExecutor) {
         super(new BorderLayout(0, 16));
         this.clock = Objects.requireNonNull(clock, "clock");
         this.entryService = Objects.requireNonNull(entryService, "entryService");
-        this.draftStore = draftStore;
-        this.submissionExecutor = Objects.requireNonNull(submissionExecutor, "submissionExecutor");
+        this.draftService = draftService;
+        this.backgroundExecutor = Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
         requireEventDispatchThread();
         setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
         saveButton = createSaveButton();
-        validateButton.addActionListener(event -> validateAndKeepDraft());
+        validateButton.addActionListener(event -> validateDraftInView());
+        retryCleanupButton.setEnabled(false);
+        retryCleanupButton.addActionListener(event -> retryCommittedDraftCleanup());
 
         add(header(), BorderLayout.NORTH);
         add(body(), BorderLayout.CENTER);
         add(statusBar(), BorderLayout.SOUTH);
-    }
-
-    /**
-     * 用户明确保存草稿时写入独立草稿文件；离开或退出前由窗口调用。
-     */
-    public boolean keepDraft() {
-        requireEventDispatchThread();
-        if (!hasDirtyDraft()) {
-            return true;
-        }
-        if (draftStore == null) {
-            status.setText("草稿已保留在页面中；尚未写入账本。");
-            return true;
-        }
-        try {
-            draftStore.save(snapshotDraft().toEntryDraft());
-        } catch (StorageException exception) {
-            status.setText("草稿保存失败：" + exception.getMessage() + " 请重试或继续编辑。");
-            return false;
-        }
-        status.setText("草稿已保存，可在下次启动时继续。");
-        return true;
+        editableControls = List.of(amountField, dateField, timeField, purposeField,
+                expenseType, incomeType, paymentMethodField, noteArea, saveButton, validateButton);
     }
 
     public boolean hasDirtyDraft() {
+        requireEventDispatchThread();
         return !amountField.getText().isBlank()
                 || !dateField.getText().trim().equals(savedDate)
                 || !timeField.getText().isBlank()
@@ -129,16 +118,20 @@ public final class EntryView extends JPanel {
                 || !noteArea.getText().isBlank();
     }
 
+    public boolean hasPendingDraft() {
+        requireEventDispatchThread();
+        return persistedDraftPresent || cleanupPending || hasDirtyDraft();
+    }
+
+    public boolean hasUnresolvedDraftCleanup() {
+        requireEventDispatchThread();
+        return cleanupPending;
+    }
+
     DraftSnapshot snapshotDraft() {
         requireEventDispatchThread();
-        return new DraftSnapshot(
-                amountField.getText(),
-                dateField.getText(),
-                timeField.getText(),
-                purposeField.getText(),
-                currentType(),
-                paymentMethodField.getText(),
-                noteArea.getText());
+        return new DraftSnapshot(amountField.getText(), dateField.getText(), timeField.getText(),
+                purposeField.getText(), currentType(), paymentMethodField.getText(), noteArea.getText());
     }
 
     void restoreDraft(DraftSnapshot draft) {
@@ -153,61 +146,92 @@ public final class EntryView extends JPanel {
         incomeType.setSelected(!expense);
         paymentMethodField.setText(draft.paymentMethod());
         noteArea.setText(draft.note());
+        persistedDraftPresent = true;
         status.setText("草稿已恢复；尚未写入账本。");
     }
 
-    /**
-     * 启动时恢复已长期保存的草稿；读取失败保留页面为空并提示。
-     */
+    /** Loads the saved draft on the background executor and applies it on the EDT. */
     public void loadPersistedDraft() {
         requireEventDispatchThread();
-        if (draftStore == null) {
+        if (draftService == null || busy) {
             return;
         }
-        EntryService.EntryDraft draft;
-        try {
-            draft = draftStore.load();
-        } catch (StorageException exception) {
-            status.setText("草稿读取失败：" + exception.getMessage() + " 当前页面为空。");
-            return;
-        }
-        if (draft == null) {
-            return;
-        }
-        restoreDraft(new DraftSnapshot(draft.amount(), draft.date(), draft.time(),
-                draft.purpose(), draft.type(), draft.paymentMethod(), draft.note()));
-        status.setText("已恢复上次保存的草稿；尚未写入账本。");
+        startOperation("正在读取已保存草稿……");
+        executeBackground(() -> {
+            EntryDraft loadedDraft = null;
+            RuntimeException failure = null;
+            try {
+                loadedDraft = draftService.load().orElse(null);
+            } catch (RuntimeException exception) {
+                failure = logFailure("Failed to load entry draft.", exception);
+            }
+            EntryDraft result = loadedDraft;
+            RuntimeException error = failure;
+            SwingUtilities.invokeLater(() -> applyLoadedDraft(result, error));
+        }, "读取草稿任务无法启动。");
     }
 
-    /**
-     * 放弃当前草稿并删除已持久化的草稿；只在用户明确确认放弃时调用。
-     *
-     * @return true 表示页面和草稿文件均已清理；false 表示删除草稿文件失败，不能假装放弃成功。
-     */
-    public boolean discardDraft() {
+    /** Saves exactly the values currently shown; failure leaves the page active. */
+    public void saveDraft(Consumer<Boolean> completion) {
         requireEventDispatchThread();
-        try {
-            clearPersistedDraft();
-        } catch (StorageException exception) {
-            status.setText("草稿删除失败：" + exception.getMessage() + " 请重试或继续编辑。");
-            return false;
+        Objects.requireNonNull(completion, "completion");
+        if (busy || cleanupPending) {
+            completion.accept(false);
+            return;
         }
-        amountField.setText("");
-        dateField.setText("");
-        timeField.setText("");
-        purposeField.setText("");
-        paymentMethodField.setText("");
-        noteArea.setText("");
-        expenseType.setSelected(true);
-        incomeType.setSelected(false);
-        savedDate = "";
-        savedType = BillType.EXPENSE;
-        amountError.setText("");
-        dateError.setText("");
-        timeError.setText("");
-        purposeError.setText("");
-        status.setText("草稿已丢弃。");
-        return true;
+        if (draftService == null) {
+            status.setText("草稿存储未配置，无法保存；当前仍留在记账页。");
+            completion.accept(false);
+            return;
+        }
+        if (draftLoadFailed && !hasDirtyDraft()) {
+            status.setText("原草稿读取失败且表单为空；如需离开，请选择“不保存”清理草稿。");
+            completion.accept(false);
+            return;
+        }
+        EntryDraft draft = snapshotDraft().toEntryDraft();
+        startOperation("正在保存草稿……");
+        executeBackground(() -> {
+            RuntimeException failure = null;
+            try {
+                draftService.save(draft);
+            } catch (RuntimeException exception) {
+                failure = logFailure("Failed to save entry draft.", exception);
+            }
+            RuntimeException error = failure;
+            SwingUtilities.invokeLater(() -> applyDraftSave(error, completion));
+        }, "保存草稿任务无法启动。", completion);
+    }
+
+    /** Deletes the saved draft and clears the current form only after deletion succeeds. */
+    public void discardDraft(Consumer<Boolean> completion) {
+        requireEventDispatchThread();
+        Objects.requireNonNull(completion, "completion");
+        if (busy || cleanupPending) {
+            completion.accept(false);
+            return;
+        }
+        if (draftService == null) {
+            resetForm();
+            status.setText("草稿已清理。");
+            completion.accept(true);
+            return;
+        }
+        startOperation("正在清理草稿……");
+        executeBackground(() -> {
+            RuntimeException failure = null;
+            try {
+                draftService.clear();
+            } catch (RuntimeException exception) {
+                failure = logFailure("Failed to clear entry draft.", exception);
+            }
+            RuntimeException error = failure;
+            SwingUtilities.invokeLater(() -> applyDraftClear(error, completion));
+        }, "清理草稿任务无法启动。", completion);
+    }
+
+    public boolean isBusy() {
+        return busy;
     }
 
     public boolean isSubmitting() {
@@ -220,13 +244,12 @@ public final class EntryView extends JPanel {
 
     record DraftSnapshot(String amount, String date, String time, String purpose,
                          BillType type, String paymentMethod, String note) {
-        EntryService.EntryDraft toEntryDraft() {
-            return new EntryService.EntryDraft(type, amount, date, time, purpose,
-                    paymentMethod, note);
+        EntryDraft toEntryDraft() {
+            return new EntryDraft(type, amount, date, time, purpose, paymentMethod, note);
         }
     }
 
-    private void validateAndKeepDraft() {
+    private void validateDraftInView() {
         requireEventDispatchThread();
         EntryDraftValidator.ValidationResult result = validateDraft();
         showErrors(result);
@@ -240,7 +263,7 @@ public final class EntryView extends JPanel {
         JLabel title = new JLabel("记一笔");
         title.setFont(title.getFont().deriveFont(title.getFont().getSize2D() + 8));
         header.add(title, BorderLayout.NORTH);
-        header.add(new JLabel("手动记账草稿；业务保存服务待接入。"), BorderLayout.CENTER);
+        header.add(new JLabel("手动记账草稿；账单服务待接入。"), BorderLayout.CENTER);
         return header;
     }
 
@@ -274,6 +297,7 @@ public final class EntryView extends JPanel {
         actions.add(manageMetadata);
         actions.add(validateButton);
         actions.add(saveButton);
+        actions.add(retryCleanupButton);
 
         constraints.gridx = 0;
         constraints.gridy = row;
@@ -289,76 +313,116 @@ public final class EntryView extends JPanel {
 
     private void submitDraft() {
         requireEventDispatchThread();
-        if (submitting) {
+        if (busy || cleanupPending) {
             return;
         }
-        EntryDraftValidator.ValidationResult result = validateDraft();
-        showErrors(result);
-        if (!result.isValid()) {
+        EntryDraftValidator.ValidationResult validation = validateDraft();
+        showErrors(validation);
+        if (!validation.isValid()) {
             status.setText("请先修正标记的字段；当前草稿仍在页面中。");
             return;
         }
 
-        EntryService.EntryDraft draft = currentEntryDraft();
+        EntryDraft draft = currentEntryDraft();
         submitting = true;
-        setFormEnabled(false);
-        status.setText("正在保存账单；保存完成前不会重复提交。");
-
-        try {
-            submissionExecutor.execute(() -> {
-                Result<EntryService.EntrySubmission> submission;
-                try {
-                    submission = entryService.submit(draft);
-                } catch (RuntimeException exception) {
-                    submission = Result.Failure.of(ErrorCode.INTERNAL_ERROR,
-                            "保存服务异常；当前草稿仍保留。");
+        startOperation("正在保存账单；保存完成前不会重复提交。");
+        executeBackground(() -> {
+            Result<EntryService.EntrySubmission> submission;
+            try {
+                submission = entryService.submit(draft);
+                if (submission == null) {
+                    throw new IllegalStateException("EntryService returned null");
                 }
-                Result<EntryService.EntrySubmission> resultToShow = submission;
-                SwingUtilities.invokeLater(() -> applySubmissionResult(resultToShow));
-            });
-        } catch (RejectedExecutionException exception) {
-            submitting = false;
-            setFormEnabled(true);
-            status.setText("保存服务暂时不可用；当前草稿仍保留。");
-            submissionFinished.run();
+            } catch (RuntimeException exception) {
+                logFailure("Entry submission service failed.", exception);
+                submission = new Result.Failure<>(ErrorCode.INTERNAL_ERROR,
+                        "保存服务异常；当前草稿仍保留。", List.of(), null, null, exception);
+            }
+
+            RuntimeException cleanupFailure = null;
+            if (submission instanceof Result.Success<EntryService.EntrySubmission>
+                    && draftService != null) {
+                try {
+                    draftService.clear();
+                } catch (RuntimeException exception) {
+                    cleanupFailure = logFailure("Bill was saved but its entry draft could not be cleared.",
+                            exception);
+                }
+            }
+            Result<EntryService.EntrySubmission> result = submission;
+            RuntimeException cleanupError = cleanupFailure;
+            SwingUtilities.invokeLater(() -> applySubmissionResult(result, cleanupError));
+        }, "保存任务无法启动。");
+    }
+
+    private void applyLoadedDraft(EntryDraft draft, RuntimeException failure) {
+        requireEventDispatchThread();
+        finishOperation();
+        if (failure != null) {
+            persistedDraftPresent = true;
+            draftLoadFailed = true;
+            status.setText("草稿读取失败：" + failure.getMessage() + " 当前页面为空。");
+        } else if (draft != null) {
+            draftLoadFailed = false;
+            restoreDraft(new DraftSnapshot(draft.amount(), draft.date(), draft.time(),
+                    draft.purpose(), draft.type(), draft.paymentMethod(), draft.note()));
+            status.setText("已恢复上次明确保存的草稿；草稿尚未成为账单。");
+        } else {
+            persistedDraftPresent = false;
+            draftLoadFailed = false;
         }
+        operationFinished.run();
     }
 
-    private EntryDraftValidator.ValidationResult validateDraft() {
-        return EntryDraftValidator.validate(
-                amountField.getText(), dateField.getText(), timeField.getText(),
-                purposeField.getText(), clock);
+    private void applyDraftSave(RuntimeException failure, Consumer<Boolean> completion) {
+        requireEventDispatchThread();
+        finishOperation();
+        if (failure == null) {
+            persistedDraftPresent = true;
+            draftLoadFailed = false;
+            status.setText("草稿已保存；下次进入记一笔时可继续。");
+        } else {
+            status.setText("草稿保存失败：" + failure.getMessage() + " 当前仍留在记账页。");
+        }
+        completion.accept(failure == null);
+        operationFinished.run();
     }
 
-    private EntryService.EntryDraft currentEntryDraft() {
-        return new EntryService.EntryDraft(
-                currentType(), amountField.getText().trim(), dateField.getText().trim(),
-                timeField.getText().trim(),
-                purposeField.getText().trim(), paymentMethodField.getText().trim(),
-                noteArea.getText().trim());
+    private void applyDraftClear(RuntimeException failure, Consumer<Boolean> completion) {
+        requireEventDispatchThread();
+        finishOperation();
+        if (failure == null) {
+            persistedDraftPresent = false;
+            draftLoadFailed = false;
+            resetForm();
+            status.setText("草稿已清理。");
+        } else {
+            status.setText("草稿清理失败：" + failure.getMessage() + " 当前仍留在记账页。");
+        }
+        completion.accept(failure == null);
+        operationFinished.run();
     }
 
-    private void applySubmissionResult(Result<EntryService.EntrySubmission> submission) {
+    private void applySubmissionResult(Result<EntryService.EntrySubmission> submission,
+                                       RuntimeException cleanupFailure) {
         requireEventDispatchThread();
         submitting = false;
-        setFormEnabled(true);
+        finishOperation();
         if (submission instanceof Result.Success<EntryService.EntrySubmission>) {
-            try {
-                clearPersistedDraft();
-            } catch (StorageException exception) {
-                status.setText("账单已保存，但旧草稿清理失败：" + exception.getMessage());
-                submissionFinished.run();
+            if (cleanupFailure != null) {
+                cleanupPending = true;
+                persistedDraftPresent = true;
+                updateControlAvailability();
+                status.setText("账单已保存，但草稿清理失败：" + cleanupFailure.getMessage()
+                        + " 请重试清理后再离开。");
+                operationFinished.run();
                 return;
             }
-            savedDate = dateField.getText().trim();
-            savedType = currentType();
-            amountField.setText("");
-            timeField.setText("");
-            purposeField.setText("");
-            paymentMethodField.setText("");
-            noteArea.setText("");
+            persistedDraftPresent = false;
+            draftLoadFailed = false;
+            clearAfterBillSuccess();
             status.setText("账单已保存。");
-            submissionFinished.run();
+            operationFinished.run();
             return;
         }
         Result.Failure<EntryService.EntrySubmission> failure =
@@ -367,29 +431,138 @@ public final class EntryView extends JPanel {
             showErrors(EntryDraftValidator.fromFailure(failure));
         }
         status.setText(failure.message() + " 当前草稿仍保留。");
-        submissionFinished.run();
+        operationFinished.run();
     }
 
-    private void clearPersistedDraft() {
-        if (draftStore != null) {
-            draftStore.clear();
+    private EntryDraftValidator.ValidationResult validateDraft() {
+        return EntryDraftValidator.validate(amountField.getText(), dateField.getText(),
+                timeField.getText(), purposeField.getText(), clock);
+    }
+
+    private EntryDraft currentEntryDraft() {
+        return new EntryDraft(currentType(), amountField.getText().trim(), dateField.getText().trim(),
+                timeField.getText().trim(), purposeField.getText().trim(),
+                paymentMethodField.getText().trim(), noteArea.getText().trim());
+    }
+
+    private void resetForm() {
+        amountField.setText("");
+        dateField.setText("");
+        timeField.setText("");
+        purposeField.setText("");
+        paymentMethodField.setText("");
+        noteArea.setText("");
+        expenseType.setSelected(true);
+        incomeType.setSelected(false);
+        savedDate = "";
+        savedType = BillType.EXPENSE;
+        amountError.setText("");
+        dateError.setText("");
+        timeError.setText("");
+        purposeError.setText("");
+    }
+
+    private void clearAfterBillSuccess() {
+        String date = dateField.getText().trim();
+        BillType type = currentType();
+        amountField.setText("");
+        timeField.setText("");
+        purposeField.setText("");
+        paymentMethodField.setText("");
+        noteArea.setText("");
+        savedDate = date;
+        savedType = type;
+        amountError.setText("");
+        dateError.setText("");
+        timeError.setText("");
+        purposeError.setText("");
+    }
+
+    private void retryCommittedDraftCleanup() {
+        requireEventDispatchThread();
+        if (!cleanupPending || busy || draftService == null) {
+            return;
+        }
+        startOperation("正在重试清理已提交账单对应的草稿……");
+        executeBackground(() -> {
+            RuntimeException failure = null;
+            try {
+                draftService.clear();
+            } catch (RuntimeException exception) {
+                failure = logFailure("Retrying entry draft cleanup failed.", exception);
+            }
+            RuntimeException error = failure;
+            SwingUtilities.invokeLater(() -> applyCommittedDraftCleanup(error));
+        }, "草稿清理任务无法启动。");
+    }
+
+    private void applyCommittedDraftCleanup(RuntimeException failure) {
+        requireEventDispatchThread();
+        busy = false;
+        if (failure == null) {
+            cleanupPending = false;
+            persistedDraftPresent = false;
+            draftLoadFailed = false;
+            clearAfterBillSuccess();
+            status.setText("账单已保存，旧草稿已清理。");
+        } else {
+            status.setText("账单已保存，但草稿清理仍失败：" + failure.getMessage()
+                    + " 请重试清理后再离开。");
+        }
+        updateControlAvailability();
+        operationFinished.run();
+    }
+
+    private void startOperation(String message) {
+        busy = true;
+        updateControlAvailability();
+        status.setText(message);
+    }
+
+    private void finishOperation() {
+        busy = false;
+        updateControlAvailability();
+    }
+
+    private void updateControlAvailability() {
+        boolean enabled = !busy && !submitting && !cleanupPending;
+        setFormEnabled(enabled);
+        retryCleanupButton.setEnabled(!busy && cleanupPending);
+    }
+
+    private void executeBackground(Runnable task, String rejectedMessage) {
+        executeBackground(task, rejectedMessage, ignored -> { });
+    }
+
+    private void executeBackground(Runnable task, String rejectedMessage,
+                                   Consumer<Boolean> completion) {
+        try {
+            backgroundExecutor.execute(task);
+        } catch (RejectedExecutionException exception) {
+            LOGGER.log(System.Logger.Level.ERROR, rejectedMessage, exception);
+            finishOperation();
+            submitting = false;
+            updateControlAvailability();
+            status.setText(rejectedMessage);
+            completion.accept(false);
+            operationFinished.run();
         }
     }
 
-    /**
-     * 保存完成或失败后切回 EDT 执行；仅用于等待中的退出流程。
-     */
-    public void setSubmissionFinishedAction(Runnable action) {
-        submissionFinished = Objects.requireNonNull(action, "action");
+    private static RuntimeException logFailure(String message, RuntimeException exception) {
+        LOGGER.log(System.Logger.Level.DEBUG, message, exception);
+        return exception;
     }
 
-    private BillType currentType() {
-        return incomeType.isSelected() ? BillType.INCOME : BillType.EXPENSE;
+    /** Runs after any background operation has returned to the EDT. */
+    public void setOperationFinishedAction(Runnable action) {
+        operationFinished = Objects.requireNonNull(action, "action");
     }
 
     private void setFormEnabled(boolean enabled) {
-        saveButton.setEnabled(enabled);
-        validateButton.setEnabled(enabled);
+        for (JComponent control : editableControls) {
+            control.setEnabled(enabled);
+        }
     }
 
     private void showErrors(EntryDraftValidator.ValidationResult result) {
@@ -399,11 +572,9 @@ public final class EntryView extends JPanel {
         purposeError.setText(result.purposeError());
     }
 
-    /**
-     * 页面销毁时停止提交线程；仅供窗口生命周期调用。
-     */
+    /** Stops background work when the owning window is disposed. */
     public void dispose() {
-        submissionExecutor.shutdownNow();
+        backgroundExecutor.shutdownNow();
     }
 
     private JButton createSaveButton() {
@@ -436,7 +607,11 @@ public final class EntryView extends JPanel {
         }
     }
 
-    private static JLabel placeholder(String text) {
+    private BillType currentType() {
+        return incomeType.isSelected() ? BillType.INCOME : BillType.EXPENSE;
+    }
+
+    private static JComponent placeholder(String text) {
         JLabel label = new JLabel(text);
         label.setEnabled(false);
         return label;

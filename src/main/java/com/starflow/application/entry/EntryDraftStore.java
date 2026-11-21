@@ -1,16 +1,18 @@
 package com.starflow.application.entry;
 
+import java.util.Optional;
+
 /**
- * 记一笔草稿的持久化端口。草稿与账本分开保存，不参与业务快照提交。
+ * Persistence port for the single unfinished entry draft, separate from the ledger snapshot.
  */
 public interface EntryDraftStore {
 
     /**
-     * 读取已保存草稿；没有草稿返回 null。
+     * Reads the saved draft, or an empty Optional when no draft exists.
      */
-    EntryService.EntryDraft load();
+    Optional<EntryDraft> load();
 
-    void save(EntryService.EntryDraft draft);
+    void save(EntryDraft draft);
 
     void clear();
 }
