@@ -360,7 +360,7 @@ acceptedRows 记录当时提交数量，不随以后删除账单而减少；不�
 
 ### 6.1 接口设计
 
-以下是用于团队评审的方法签名，不是当前已有代码。业务规则已确认；Result、DTO 和端口的 Java 类型仍需共同评审后落地，不能各自复制一套。
+以下是用于团队评审的方法签名。Result、DataRepository、JsonCodec、QueryService 及其 DTO 已落地（DEV-04、DEV-05、DEV-08），其余仍是待实现草案；业务规则已确认，类型必须按同一份契约演进，不能各自复制一套。
 
 共享接口尚待团队评审：Result、DTO、仓储加载/保存结果需要补齐。deleteCategory 使用 DeleteCategoryCommand，包含 categoryId、incomeReplacementId、expenseReplacementId；无引用时替代项可空，有对应类型引用时必须提供启用且兼容的替代项。当前不创建返回假成功的服务占位实现。
 
@@ -409,6 +409,8 @@ interface ImportService {
 ```
 
 QueryService 的 range、temporaryType 可以为空，但调用者必须明确需要的范围。正常账单详细列表应传当前周期范围；全年日历应传整年范围；不能用 null 当作“当前周期”。
+
+DEV-08 已落地查询契约：`com.starflow.application.query.QueryService`（接口）与 `DefaultQueryService`（实现）、`BillQuery`、`BillView`，以及 `com.starflow.domain.statistics.DateRange`。筛选语义为类型/分类/批次 AND、标签多选 OR、关键词对用途/备注/分类名/标签名做忽略大小写的包含匹配、temporaryType 与 query.type 取交集；排序为 occurredAt 降序 → createdAt 降序 → ID 字符串升序。BillView 在查询时解析分类名、分类色和按 sortOrder 排序的标签名，页面不再二次查索引。分页、缓存和统计聚合不属于 DEV-08。
 
 方法返回提交成功意味着磁盘和内存都已经接受这次业务变化，不能只是排入异步队列。实际 UI 使用后台任务调用这些同步核心方法，完成后切回 GUI 线程更新。
 
@@ -849,8 +851,11 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 | DEV-04 | 已完成 | `JsonCodec` 严格 JSON 编解码、固定时间格式、未知/缺失字段拒绝、DTO 到领域构造与 `AppSnapshot` 引用校验已完成；`JsonFileRepository` 实现临时文件回读校验、备份更新、原子替换和显式备份恢复，故障注入覆盖提交前失败与主文件保护 | 锁、启动恢复编排和用户确认界面属于 DEV-15；本次未接 UI |
 | DEV-05 | 已完成 | `Result<T>`、`SnapshotStore`、非阻塞修改门禁、提交协调器、同步 `DataChanged` 通知和 `commitSettings` 已实现；成功提交先写盘后安装快照，revision 恰好 +1，失败保留旧快照，监听器异常不改变已成功提交 | 偏好批量/退出保存、真实启动加载与恢复编排分别属于后续服务或 DEV-15；本阶段未接 UI |
 | DEV-06 | 待实现 | 已有三项导航占位；线框图已提交，可先开展不绑定模型的页面布局 | 记账草稿、服务连接仍需模型/接口评审；尚未进行 GUI 人工验收 |
+| DEV-08 | 待评审 | `QueryService`/`DefaultQueryService`、`BillQuery`、`BillView` 与 `domain.statistics.DateRange` 已实现：类型/分类/批次 AND、标签 OR、关键词忽略大小写匹配用途/备注/分类名/标签名、temporaryType 与公共类型取交集、发生时间降序→创建时间降序→ID 升序；新增 26 个 JUnit 用例 | 待 PR 评审；分页与缓存留待性能评估，统计聚合属 DEV-09；尚未接入 B 的页面 |
 
 本机 JDK 21.0.12.1 / Maven 3.9.16 已于 2026-11-19 运行 `clean verify`：99 个用例全部通过；新增 DEV-05 覆盖先保存后替换、revision 恰好 +1、失败保持旧快照、异常后重新读取确认、非连续 revision 拒绝、非阻塞 BUSY、门禁内偏好重放、读取旧快照、同步通知隔离和监听器异常不误报保存失败，并增加协调器与真实 JSON 仓储的临时目录闭环。既有用例继续覆盖 JSON 往返、时间格式、未知/缺失/null 字段、引用校验、主文件/备份保存、提交前故障注入和显式恢复。已检查打包后的 --help（退出 0）及空 --data-dir（退出 2）；未启动 GUI、未验证完整业务闭环。DEV-04 曾于 18:55 被直接推送到 main，19:00 以 revert 撤销，随后经 PR #5 于 19:05 正常合并；该异常历史已如实记录，不回写共享历史。 本机受限环境默认用户临时目录不可清理，因此上述全量验证通过设置 Maven 进程及派生测试进程的 `TEMP`/`TMP` 指向仓库内 `.build-tools/surefire-temp` 完成；未修改测试源码或关闭测试。
+
+2026-11-21 DEV-08 本机验证：`.\mvnw.cmd clean verify` 运行 125 个用例，失败/错误/跳过均为 0，主 JAR 打包成功；其中新增 BillQueryTest 6 个、DateRangeTest 5 个、DefaultQueryServiceTest 15 个，覆盖排序三级口径、标签 OR、范围左闭右开、DATE 精度按日匹配、临时类型交集、关键词四字段匹配与大小写、展示字段解析和不可变返回。未启动 GUI，未接入页面。
 
 ## 14. 测试数据和验收标准
 
@@ -1044,12 +1049,12 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 ### 17.1 真实状态
 
 - 已确认：JDK 21、Swing/AWT、Windows、StarFlow、com.starflow、Maven/Wrapper、Jackson/CSV/JUnit，以及第 2.2 节业务规则。
-- 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、可注入 Clock、默认 9 类配置、六实体与引用校验、AppSnapshot ID 索引、严格 JSON 编解码与文件仓储及对应 JUnit 测试。
+- 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、可注入 Clock、默认 9 类配置、六实体与引用校验、AppSnapshot ID 索引、严格 JSON 编解码与文件仓储、DEV-05 的提交协调器，以及 DEV-08 的查询 DTO 与 `QueryService` 及对应 JUnit 测试。
 - 待明确：具体成员认领、线框图中未定义的交互细节、导入格式及特殊交易语义；AI/Excel/第三方主题后续单独安排。
 - 已提供：第一版线框图 SVG 源文件和 PNG 预览。
 - 待提供：网页原型、脱敏微信/支付宝导出样本。
-- 待实现：完整业务服务、锁与启动恢复编排、正式页面、统计与导入、带运行时的 Windows 打包；DEV-04 的编解码与文件仓储已完成，但尚未接入 UI 和提交协调器。
-- 进度说明：环境与业务规则确认已完成；DEV-02 的默认配置/Clock、DEV-03 的实体/校验和 DEV-04 的 JSON 编解码/文件仓储已完成。DEV-01 的共享接口评审仍需团队确认；不能将领域和存储单元测试通过当作完整业务闭环完成。
+- 待实现：账单/元数据业务服务、锁与启动恢复编排、正式页面、统计聚合与导入、带运行时的 Windows 打包；存储与提交协调器尚未接入 UI。
+- 进度说明：环境与业务规则确认已完成；DEV-02 的默认配置/Clock、DEV-03 的实体/校验、DEV-04 的 JSON 编解码/文件仓储、DEV-05 的提交协调器和 DEV-08 的查询契约已完成（DEV-08 待 PR 评审）。DEV-01 的共享接口评审仍需团队确认；不能将单元测试通过当作完整业务闭环完成。
 
 本仓库未提供旧文档所称的整理前备份或报告目录，因此不保留失效链接。原开发文档迁移到 docs/development.md；Git 暂存区由用户管理，不自动暂存、提交或清除原有变更。实际开发以决策记录中的已确认项及后续冻结基线为准。
 
