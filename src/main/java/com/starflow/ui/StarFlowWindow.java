@@ -4,7 +4,6 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.GridLayout;
-import java.time.Clock;
 
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
@@ -15,6 +14,7 @@ import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
+import com.starflow.bootstrap.AppContext;
 import com.starflow.ui.entry.EntryView;
 
 public final class StarFlowWindow {
@@ -24,7 +24,7 @@ public final class StarFlowWindow {
     private final ButtonGroup navigationGroup = new ButtonGroup();
     private final JLabel status = new JLabel("", SwingConstants.CENTER);
 
-    public StarFlowWindow(String dataDirectory, Clock clock) {
+    public StarFlowWindow(String dataDirectory, AppContext context) {
         requireEventDispatchThread();
         frame = new JFrame("星记 StarFlow");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -35,7 +35,7 @@ public final class StarFlowWindow {
         navigation.add(new JLabel("星记 StarFlow"), BorderLayout.NORTH);
 
         JPanel navigationButtons = new JPanel(new GridLayout(3, 1, 0, 8));
-        EntryView entryView = new EntryView(clock);
+        EntryView entryView = new EntryView(context.clock());
         addPage(navigationButtons, "ENTRY", "记一笔", entryView, true);
         addPage(navigationButtons, "BILLS", "账单详细", placeholder(
                 "统计图表、全年日历和账单列表待接入。"), false);
@@ -51,7 +51,8 @@ public final class StarFlowWindow {
         content.add(navigation, BorderLayout.WEST);
         content.add(pages, BorderLayout.CENTER);
 
-        status.setText("记一笔草稿仅在运行期保留；尚未接入账本读写。");
+        status.setText("已装配 " + context.snapshot().data().categories().size()
+                + " 个默认分类；记一笔草稿仅在运行期保留。");
         status.setToolTipText("已解析的数据目录（尚未加载）：" + dataDirectory);
         status.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         content.add(status, BorderLayout.SOUTH);
