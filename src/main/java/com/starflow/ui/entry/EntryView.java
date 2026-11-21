@@ -98,7 +98,7 @@ public final class EntryView extends JPanel {
     }
 
     /**
-     * 草稿只保留在页面内，不写业务文件；离开或退出前由窗口调用。
+     * 用户明确保存草稿时写入独立草稿文件；离开或退出前由窗口调用。
      */
     public boolean keepDraft() {
         requireEventDispatchThread();
@@ -180,10 +180,18 @@ public final class EntryView extends JPanel {
     }
 
     /**
-     * 放弃当前草稿；只在用户明确确认放弃时调用。
+     * 放弃当前草稿并删除已持久化的草稿；只在用户明确确认放弃时调用。
+     *
+     * @return true 表示页面和草稿文件均已清理；false 表示删除草稿文件失败，不能假装放弃成功。
      */
-    public void discardDraft() {
+    public boolean discardDraft() {
         requireEventDispatchThread();
+        try {
+            clearPersistedDraft();
+        } catch (StorageException exception) {
+            status.setText("草稿删除失败：" + exception.getMessage() + " 请重试或继续编辑。");
+            return false;
+        }
         amountField.setText("");
         dateField.setText("");
         timeField.setText("");
@@ -198,7 +206,8 @@ public final class EntryView extends JPanel {
         dateError.setText("");
         timeError.setText("");
         purposeError.setText("");
-        status.setText("草稿已丢弃；尚未写入账本。");
+        status.setText("草稿已丢弃。");
+        return true;
     }
 
     public boolean isSubmitting() {
@@ -334,6 +343,13 @@ public final class EntryView extends JPanel {
         submitting = false;
         setFormEnabled(true);
         if (submission instanceof Result.Success<EntryService.EntrySubmission>) {
+            try {
+                clearPersistedDraft();
+            } catch (StorageException exception) {
+                status.setText("账单已保存，但旧草稿清理失败：" + exception.getMessage());
+                submissionFinished.run();
+                return;
+            }
             savedDate = dateField.getText().trim();
             savedType = currentType();
             amountField.setText("");
@@ -352,6 +368,12 @@ public final class EntryView extends JPanel {
         }
         status.setText(failure.message() + " 当前草稿仍保留。");
         submissionFinished.run();
+    }
+
+    private void clearPersistedDraft() {
+        if (draftStore != null) {
+            draftStore.clear();
+        }
     }
 
     /**

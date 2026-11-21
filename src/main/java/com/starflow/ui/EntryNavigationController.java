@@ -32,8 +32,7 @@ final class EntryNavigationController {
             return entryView.keepDraft();
         }
         if (choice == 1) {
-            entryView.discardDraft();
-            return true;
+            return entryView.discardDraft();
         }
         return false;
     }

@@ -27,6 +27,7 @@ import com.starflow.domain.enums.BillType;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EntryViewDraftRetentionTest {
@@ -113,6 +114,43 @@ class EntryViewDraftRetentionTest {
                 () -> EntryViewTestSupport.textField(entryView, 0).getText()));
         assertEquals("2026-11-19", onEventDispatchThread(
                 () -> EntryViewTestSupport.textField(entryView, 1).getText()));
+    }
+
+    @Test
+    void removesPersistedDraftAfterSuccessfulSubmission() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.draft = new EntryService.EntryDraft(BillType.EXPENSE, "12.30",
+                "2026-11-19", "08:30:00", "校园午餐", "CASH", "测试备注");
+        EntryService acceptingService = draft -> new Result.Success<>(
+                new EntryService.EntrySubmission("bill-1"));
+        EntryView entryView = onEventDispatchThread(
+                () -> new EntryView(FIXED_CLOCK, acceptingService, store));
+        onEventDispatchThread(() -> {
+            EntryViewTestSupport.setValidDraft(entryView);
+            return null;
+        });
+
+        pressSave(entryView);
+        waitUntil(() -> store.clearCalls == 1);
+        assertNull(store.draft);
+    }
+
+    @Test
+    void keepsPersistedDraftWhenSubmissionFails() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        EntryService rejectingService = draft -> Result.Failure.of(
+                ErrorCode.STORAGE_WRITE_FAILED, "账本保存失败。");
+        EntryView entryView = onEventDispatchThread(
+                () -> new EntryView(FIXED_CLOCK, rejectingService, store));
+        onEventDispatchThread(() -> {
+            EntryViewTestSupport.setValidDraft(entryView);
+            return null;
+        });
+
+        pressSave(entryView);
+
+        assertEquals(0, store.clearCalls);
+        assertTrue(onEventDispatchThread(entryView::hasDirtyDraft));
     }
 
     @Test
@@ -290,6 +328,7 @@ class EntryViewDraftRetentionTest {
     private static final class InMemoryDraftStore implements EntryDraftStore {
         private EntryService.EntryDraft draft;
         private RuntimeException loadFailure;
+        private int clearCalls;
 
         @Override
         public EntryService.EntryDraft load() {
@@ -306,6 +345,7 @@ class EntryViewDraftRetentionTest {
 
         @Override
         public void clear() {
+            clearCalls++;
             draft = null;
         }
     }

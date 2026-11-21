@@ -67,6 +67,36 @@ class EntryNavigationControllerTest {
     }
 
     @Test
+    void discardRemovesPersistedDraftBeforeLeaving() {
+        RecordingDraftStore store = new RecordingDraftStore();
+        EntryView entryView = onEventDispatchThread(
+                () -> new EntryView(DomainFixtures.CLOCK, draft -> {
+                    throw new AssertionError("must not submit a bill");
+                }, store));
+        EntryViewTestSupport.setValidDraft(entryView);
+        EntryNavigationController controller = new EntryNavigationController(entryView, () -> 1);
+
+        assertTrue(onEventDispatchThread(controller::confirmLeaveDraft));
+        assertEquals(1, store.clearCalls);
+        assertFalse(onEventDispatchThread(entryView::hasDirtyDraft));
+    }
+
+    @Test
+    void discardFailsAndBlocksLeavingWhenStoreCannotClear() {
+        RecordingDraftStore store = new RecordingDraftStore();
+        store.failClear = true;
+        EntryView entryView = onEventDispatchThread(
+                () -> new EntryView(DomainFixtures.CLOCK, draft -> {
+                    throw new AssertionError("must not submit a bill");
+                }, store));
+        EntryViewTestSupport.setValidDraft(entryView);
+        EntryNavigationController controller = new EntryNavigationController(entryView, () -> 1);
+
+        assertFalse(onEventDispatchThread(controller::confirmLeaveDraft));
+        assertTrue(onEventDispatchThread(entryView::hasDirtyDraft));
+    }
+
+    @Test
     void cleanPageLeavesWithoutPrompt() {
         EntryView entryView = onEventDispatchThread(
                 () -> new EntryView(DomainFixtures.CLOCK));
@@ -143,6 +173,8 @@ class EntryNavigationControllerTest {
 
     private static final class RecordingDraftStore implements EntryDraftStore {
         private final List<EntryService.EntryDraft> saved = new ArrayList<>();
+        private int clearCalls;
+        private boolean failClear;
 
         @Override
         public EntryService.EntryDraft load() {
@@ -156,6 +188,11 @@ class EntryNavigationControllerTest {
 
         @Override
         public void clear() {
+            clearCalls++;
+            if (failClear) {
+                throw new StorageException(StorageException.StorageFailure.WRITE_FAILED,
+                        "草稿文件不可删除。");
+            }
         }
     }
 }
