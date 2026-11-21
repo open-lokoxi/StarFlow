@@ -51,6 +51,8 @@ Maven 分发包通过官方 Maven Central 获取，下载后核对 SHA-512，并
 
 2026-11-23 DEV-07 契约边界补充：只有新增使用 `draft.json`，编辑不使用草稿；编辑离开只提示放弃修改/取消。分类和标签移除 sortOrder，统一按 Locale.CHINA Collator 名称排序，名称相同按 UUID 稳定排序。所有账单必填唯一 submissionId；schemaVersion 保持 1，当前不计真实生产数据兼容，但实体与 JSON 已移除 sortOrder、加入 submissionId 和默认分类字段，旧开发期文件不兼容。`MetadataUsageService` 提供分类/标签引用摘要和停用引用报告；清理批量最多 500 笔，每条带必填 categoryId 与完整 tagIds，整批一次提交。
 
+2026-11-21 DEV-09 补充：统计采用 `domain.statistics` 的分桶与日聚合值对象、`application.statistics` 的 `StatisticsContext`/`SelectionState`/`StatisticsService`；一次 `calculate` 产出摘要、12/周/日柱桶、全年 365/366 日聚合、日历最大日值、选区列表和日占比。金额聚合使用 long 与 `Math.addExact`；日占比保存分子/分母，分母 0 返回 0.0，领域层不截断；非法选区显式报错。统计依赖 DEV-08 的 `QueryService`，未接入 UI；柱图/日历绘制与点击命中分别属于 DEV-10、DEV-11。
+
 2026-11-19 A 阶段补充：DEV-02 的默认配置、Clock 注入和内存装配已完成；DEV-03 的六实体、枚举、领域校验、UUID 索引与引用完整性已冻结。默认分类只在首次初始化工厂中创建，不生成模拟账单。实体使用 `DomainValidationException` 表示字段或领域约束失败，应用层后续统一转换为 `Result`。
 
 - 已建立 Maven 工程、官方 Wrapper、固定依赖和插件、JDK 21 / Maven 版本检查。
@@ -58,7 +60,7 @@ Maven 分发包通过官方 Maven Central 获取，下载后核对 SHA-512，并
 - AppPaths 已实现默认与显式路径解析、规范化和非法参数检查。启动会加载有效 `data.json`，仅在主文件、备份、账本 tmp 和 recovery 证据均不存在时首次初始化并立即保存；损坏、读取状态不明或残留证据会阻止启动。草稿服务仍独立读写唯一 `draft.json`。
 - Money 已实现人民币转分和固定两位格式化；TimePrecision 已声明 DATE/SECOND。
 - JUnit 覆盖路径、金额、完整实体校验、账本 JSON、独立草稿生命周期，以及 DEV-07 新增/幂等/冲突/删除/引用迁移/标签清理/停用提醒/重启加载/损坏保护。
-- 六实体、Result、快照提交协调器、账本仓储端口及 JSON 实现已存在；DEV-07-A 的账单/元数据/引用摘要服务、幂等提交和最小启动加载已实现。
+- 六实体、Result、快照提交协调器、账本仓储端口及 JSON 实现已存在；DEV-07-A 的账单/元数据/引用摘要服务、幂等提交和最小启动加载已实现；DEV-08 查询契约与 DEV-09 分桶/统计服务已落地，均待评审。
 - 记一笔草稿由独立 `EntryDraft` 值对象、应用层 `EntryDraftService` 和 `EntryDraftStore` 管理；Swing 页面不直接访问文件实现。草稿文件读写在后台执行，操作结束后回到 EDT 更新页面。退出/离开提示为“是否保存草稿”，仅有“保存”“不保存”两个选项；关窗取消对话框等同取消退出。账单提交与单独草稿文件清理不是跨文件原子事务；DEV-07 已用持久化 submissionId 处理提交成功与草稿删除之间异常退出后的幂等风险。
 - 构建产物为主 JAR + lib 目录，目标机仍需 Java 21；不是带运行时的 Windows 安装包。
 

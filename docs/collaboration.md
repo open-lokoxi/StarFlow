@@ -33,7 +33,7 @@
 | `DEV-02：默认配置与 Clock 注入`（依赖 DEV-01） | `@CharOvO` | `—` | `feat/a-dev02-dev03` | `—` | 创建 PR 后填写 | `@待填写` | 待评审 |
 | `DEV-03：六实体、枚举、校验与 ID 索引`（依赖 DEV-02） | `@CharOvO` | `—` | `feat/a-dev02-dev03` | `—` | 创建 PR 后填写 | `@待填写` | 待评审 |
 | `DEV-08：BillQuery、排序与列表 DTO`（依赖 DEV-03 实体冻结） | `@rogel-stone` | `—` | `feature/dev-08-query-dto` | `—` | 创建 PR 后填写 | `@CharOvO` | 开发中 |
-| `DEV-09：周期分桶、每日聚合与日占比计算`（依赖 DEV-08） | `@rogel-stone` | `—` | 创建分支后填写 | `—` | 创建 PR 后填写 | `@待填写` | 待开始 |
+| `DEV-09：周期分桶、每日聚合与日占比计算`（依赖 DEV-08） | `@rogel-stone` | `—` | `feature/dev-09-period-buckets` | `—` | 创建 PR 后填写 | `@待填写` | 待评审 |
 | `DEV-06：导航、记账草稿和可替换服务连接`（依赖 DEV-01、DEV-03） | `@qwxy319` | `—` | `fix/dev-06-draft-lifecycle` | `—` | 创建 PR 后填写 | `@待填写` | 待评审 |
 | `DEV-07-A：账单与元数据业务/存储`（本阶段成员 A 范围） | `@CharOvO` | `—` | `feature/dev-07-bill-metadata-business` | `—` | 创建 PR 后填写 | `@rogel-stone` | 待评审 |
 

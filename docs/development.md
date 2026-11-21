@@ -6,7 +6,7 @@
 >
 > 用途：指导三人小组实现 Java 桌面应用，包括工程结构、模块边界、接口、算法、数据协议、联调和交付。
 >
-> 当前状态：JDK 21 + Maven Wrapper 工程、Swing 导航/记一笔表单骨架、六实体/引用校验、JSON 编解码与文件仓储、独立记账草稿生命周期已实现；DEV-07 账单与元数据契约已于 2026-11-23 冻结待评审，但账单 CRUD、幂等提交、默认分类、引用清理、真实账本启动接线、数据目录单实例锁、正式账单/统计/导入页面和导入服务仍未实现。DEV-08 的查询契约（`QueryService`、`BillQuery`、`BillView`、`DateRange`）已实现，等待 PR 评审。第一版线框图已提交，网页原型和脱敏样本待提供。
+> 当前状态：JDK 21 + Maven Wrapper 工程、Swing 导航/记一笔表单骨架、六实体/引用校验、JSON 编解码与文件仓储、独立记账草稿生命周期已实现；DEV-07 账单与元数据契约已于 2026-11-23 冻结待评审，但账单 CRUD、幂等提交、默认分类、引用清理、真实账本启动接线、数据目录单实例锁、正式账单/统计/导入页面和导入服务仍未实现。DEV-08 的查询契约（`QueryService`、`BillQuery`、`BillView`、`DateRange`）与 DEV-09 的统计契约（`StatisticsService`、`StatisticsContext`、`SelectionState`、`StatisticsView` 及分桶/日聚合值对象）已实现，等待 PR 评审。第一版线框图已提交，网页原型和脱敏样本待提供。
 
 本文是实际开发依据，不是课程报告模板。这里不安排报告排版、插图占位或作业要求映射，也不把设计方案写成已经实现的功能。
 
@@ -375,6 +375,7 @@ DEV-08 的查询契约也已落地：`QueryService`/`DefaultQueryService`、`Bil
 - `com.starflow.application.result`：`Result<T>`、`CommandSuccess<T>` 和错误码。
 - `com.starflow.application.entry`：`EntryDraft` 仅表示新增账单草稿。
 - `com.starflow.application.query`：`QueryService`、`DefaultQueryService`、`BillQuery`、`BillView` 与 `DateRange`。
+- `com.starflow.application.statistics`：`StatisticsService`、`DefaultStatisticsService`、`StatisticsContext`、`SelectionState`、`StatisticsView` 与 `com.starflow.domain.statistics` 的分桶/日聚合值对象。
 
 ```java
 interface BillService {
@@ -410,6 +411,8 @@ interface MetadataUsageService {
 生产装配由 App 注册 StarFlowWindow 提供的稳定监听器；窗口通过专用分发器异步切回 EDT，更新自身持有的最新快照并刷新当前页面提示，受控销毁时先停用分发再注销监听器，已排队但尚未执行的旧事件会被丢弃。
 
 DEV-08 已落地查询契约：`com.starflow.application.query.QueryService`（接口）与 `DefaultQueryService`（实现）、`BillQuery`、`BillView`，以及 `com.starflow.domain.statistics.DateRange`。筛选语义为类型/分类/批次 AND、标签多选 OR、关键词对用途/备注/分类名/标签名做忽略大小写的包含匹配、temporaryType 与 query.type 取交集；排序为 occurredAt 降序 → createdAt 降序 → ID 字符串升序。BillView 在查询时解析分类名、分类色和按统一展示顺序（`DisplayNameOrder`：中文名称，名称相同时按 UUID）排序的标签名，页面不再二次查索引。分页、缓存和统计聚合不属于 DEV-08。查询不写回快照，也不改变 revision。
+
+DEV-09 已落地统计契约：`com.starflow.application.statistics.StatisticsService`（接口）与 `DefaultStatisticsService`（实现）、`StatisticsContext`、`SelectionState`、`StatisticsView`，以及 `com.starflow.domain.statistics` 的 `PeriodBuckets`、`PeriodBucket`、`BucketTotal`、`DailyTotal`、`AmountShare`、`DayHighlight`。一次 `calculate` 返回摘要（当前周期 + 公共筛选）、柱桶、全年日历日聚合、日历最大日值、选区列表和选中日的收入/支出占比；周规则为周一到周日，月模式按周一裁到当月，跨年周保留完整 7 日；金额用 long 与 `Math.addExact`，占比用分子/分母且分母为 0 返回 0.0，领域层不截断。非法选区（柱范围不属于当前周期、日不在周期内）显式失败；统计复用 DEV-08 的 `QueryService` 和 `DateRange`，不写回快照，也不改变 revision。图表绘制、点击命中与事件状态机不属于 DEV-09。
 
 方法返回提交成功意味着磁盘和内存都已经接受这次业务变化，不能只是排入异步队列。实际 UI 使用后台任务调用这些同步核心方法，完成后切回 GUI 线程更新。
 
@@ -886,6 +889,7 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 | DEV-06 | 整改实现完成，待评审/GUI 验收 | 三项主导航和新增账单表单骨架；独立 `EntryDraft` 值对象、应用层 `EntryDraftService`/存储端口；明确保存才写唯一 `draft.json`，启动异步恢复；退出/离开提示为“是否保存草稿”且仅“保存”“不保存”，关闭弹窗取消；文件操作后台执行；提交期间禁用所有表单控件；提交成功后清理，失败时保留表单；账单已成功但清理失败时锁住重复提交并提供重试 | 真实账单提交/跨文件崩溃幂等属于 DEV-07；分类/多标签二级页和最近记录未纳入本阶段；尚待完整人工 GUI 验收和另一位成员评审 |
 | DEV-07-A：账单与元数据业务/存储 | 待评审 | 已实现账单新增/编辑/删除、批量引用修改、分类/标签增改启停删、默认分类、引用摘要与停用提醒；加入 `submissionId` 幂等、`baseRevision` 冲突、实体/JSON 迁移、首次初始化与重启加载；新增业务、失败保留、重启幂等、并发创建串行化和启动保护测试 | 待非作者评审 |
 | DEV-08 | 待评审 | `QueryService`/`DefaultQueryService`、`BillQuery`、`BillView` 与 `domain.statistics.DateRange` 已实现：类型/分类/批次 AND、标签 OR、关键词忽略大小写匹配用途/备注/分类名/标签名、temporaryType 与公共类型取交集、发生时间降序→创建时间降序→ID 升序；标签展示顺序改用 `DisplayNameOrder`；新增 26 个 JUnit 用例 | 待 PR 评审；分页与缓存留待性能评估，统计聚合属 DEV-09；尚未接入 B 的页面 |
+| DEV-09 | 待评审 | `PeriodBuckets`、`PeriodBucket`、`BucketTotal`、`DailyTotal`、`AmountShare`、`DayHighlight` 与 `StatisticsService`/`DefaultStatisticsService`、`StatisticsContext`、`SelectionState`、`StatisticsView` 已实现：年 12 月桶、月按周一裁到当月、周 7 日桶，全年 365/366 日聚合，日占比按相同筛选分别计算收入/支出；新增 33 个 JUnit 用例，覆盖闰年 2/29、月初月末不完整周、跨年周、除零、DATE 精度、筛选口径、非法选区和不可变返回 | 待 PR 评审；已并入 DEV-08 的 `QueryService`/`BillView`/`DateRange`；柱图/日历绘制与命中属 DEV-10，联动事件状态机属 DEV-11；尚未接入页面 |
 本机 JDK 21.0.12.1 / Maven 3.9.16 已于 2026-11-19 运行 `clean verify`：99 个用例全部通过；新增 DEV-05 覆盖先保存后替换、revision 恰好 +1、失败保持旧快照、异常后重新读取确认、非连续 revision 拒绝、非阻塞 BUSY、门禁内偏好重放、读取旧快照、同步通知隔离和监听器异常不误报保存失败，并增加协调器与真实 JSON 仓储的临时目录闭环。既有用例继续覆盖 JSON 往返、时间格式、未知/缺失/null 字段、引用校验、主文件/备份保存、提交前故障注入和显式恢复。已检查打包后的 --help（退出 0）及空 --data-dir（退出 2）；未启动 GUI、未验证完整业务闭环。DEV-04 曾于 18:55 被直接推送到 main，19:00 以 revert 撤销，随后经 PR #5 于 19:05 正常合并；该异常历史已如实记录，不回写共享历史。 本机受限环境默认用户临时目录不可清理，因此上述全量验证通过设置 Maven 进程及派生测试进程的 `TEMP`/`TMP` 指向仓库内 `.build-tools/surefire-temp` 完成；未修改测试源码或关闭测试。
 
 2026-11-21 DEV-06 草稿整改：新增应用层 `EntryDraft`/`EntryDraftService`；仅在用户明确选择“保存”时将唯一草稿写入 `%LOCALAPPDATA%/StarFlow/draft.json`（或 `--data-dir` 指定目录），不做自动保存，不写入账本快照。启动进入记一笔时后台恢复；有草稿/未完成输入的退出与离开提示仅“保存”“不保存”，关闭提示取消操作；保存/删除失败停留原页。提交期间禁用表单，提交失败保留内容；提交成功后清理草稿，清理失败锁定二次提交并允许重试。新增后台线程、精确提示决策、重复提交/失败保留/空草稿恢复/清理失败等自动覆盖。`clean verify`：16 个测试类、138 个用例通过，0 失败、0 错误、0 跳过；Maven 构建成功。GUI 人工验收和非作者评审仍未完成。账单落盘与草稿清理的崩溃间隙由 DEV-07 冻结并验证幂等契约。
@@ -894,6 +898,7 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 2026-11-28 DEV-07 数据变更接线补漏：`App` 注册 `StarFlowWindow.dataChangedListener()`，窗口将提交线程通知异步调度到 EDT，保存最新快照并刷新当前页面提示；受控销毁时停用分发器并注销监听器，窗口关闭后到达的旧事件不会更新 Swing 组件。新增 EDT 分发、销毁后丢弃排队事件和销毁后拒绝新事件的测试。`clean verify`：27 个测试源文件、178 个用例通过，0 失败、0 错误、0 跳过；JAR/lib 打包成功。
 2026-11-28 启动冒烟修复：实际 JAR 首次启动时发现系统时钟纳秒与 JSON 秒级精度不一致，导致初始账本写入后的回读校验失败并返回 STORAGE_WRITE_FAILED；`DefaultAppDataFactory` 统一将初始化时间截断到秒，并新增非整秒 Clock 的启动回归测试。实际 JAR 使用独立数据目录启动后成功创建 `data.json` 和“星记 StarFlow”窗口，窗口响应正常，发送关闭消息后进程正常退出。
 2026-11-30 同步 main 合并：把 `origin/main`（fde80be，含 DEV-06 草稿整改、DEV-07 账单/元数据/启动接线与启动冒烟修复）合入 DEV-08 分支。按 main 已冻结的实体契约调整查询契约与测试夹具：`Bill` 增加 `submissionId`，`Category`/`Tag` 移除 `sortOrder`，`Settings` 改为 `defaults(today, defaultCategoryId)` 并新增两个默认分类字段；`DefaultQueryService` 的标签展示顺序改用 `DisplayNameOrder`，测试夹具补一个 BOTH 默认分类并更新排序断言。`.\mvnw.cmd clean verify`：252 个用例、0 失败、0 错误、3 跳过（headless 下的 `StarFlowWindowTest`）；JAR 打包成功。本次只解决冲突和模型适配，未扩大 DEV-08 范围。
+2026-11-30 同步 main 与 DEV-08 合并：把 `origin/main`（fde80be）与 `feature/dev-08-query-dto`（a81c78f）合入 DEV-09 分支，解决 README、docs/collaboration.md、docs/decisions.md、docs/development.md 四处文档冲突。DEV-09 继续复用 DEV-08 的 `QueryService`/`BillView`/`DateRange` 与统一模型（`Bill.submissionId`、`Category`/`Tag` 无 `sortOrder`、`Settings` 默认分类）；统计代码与测试未作逻辑修改。`.\mvnw.cmd clean verify`：285 个用例、0 失败、0 错误、3 跳过（headless 下的 `StarFlowWindowTest`）；JAR 打包成功。
 
 ## 14. 测试数据和验收标准
 
@@ -1104,12 +1109,12 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 ### 17.1 真实状态
 
 - 已确认：JDK 21、Swing/AWT、Windows、StarFlow、com.starflow、Maven/Wrapper、Jackson/CSV/JUnit，以及第 2.2 节业务规则。
-- 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、可注入 Clock、9 个收支分类加 1 个 BOTH 默认分类、六实体与引用校验、AppSnapshot ID/submissionId 索引、严格 JSON 编解码与文件仓储、DEV-08 的查询 DTO 与 `QueryService`/`DefaultQueryService` 及对应 JUnit 测试。
+- 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、可注入 Clock、9 个收支分类加 1 个 BOTH 默认分类、六实体与引用校验、AppSnapshot ID/submissionId 索引、严格 JSON 编解码与文件仓储、DEV-08 的查询 DTO 与 `QueryService`/`DefaultQueryService`，以及 DEV-09 的周期分桶、全年日聚合、日占比与 `StatisticsService`，均含对应 JUnit 测试。
 - 待明确：具体成员认领、线框图中未定义的交互细节、导入格式及特殊交易语义；AI/Excel/第三方主题后续单独安排。
 - 已提供：第一版线框图 SVG 源文件和 PNG 预览。
 - 待提供：网页原型、脱敏微信/支付宝导出样本。
-- 待实现：DEV-07-A 与 DEV-08 的非作者评审；统计聚合（DEV-09）、正式账单/统计页面和导入服务。
-- 进度说明：环境与业务规则确认已完成；DEV-02 默认配置/Clock、DEV-03 实体/校验、DEV-04 JSON 编解码/文件仓储、DEV-05 提交协调器已完成。DEV-06 独立草稿生命周期整改已实现，等待人工 GUI 验收和非作者评审。DEV-07-A 已完成账单/元数据业务、实体与 JSON 迁移、`submissionId` 幂等、`baseRevision` 冲突、引用迁移/清理和最小启动接线。DEV-08 查询契约已完成，等待 PR 评审；其标签展示顺序已按 DEV-07 的 `DisplayNameOrder` 对齐。
+- 待实现：DEV-07-A、DEV-08 与 DEV-09 的非作者评审；正式账单/统计页面、图表组件、联动状态机和导入服务。
+- 进度说明：环境与业务规则确认已完成；DEV-02 默认配置/Clock、DEV-03 实体/校验、DEV-04 JSON 编解码/文件仓储、DEV-05 提交协调器已完成。DEV-06 独立草稿生命周期整改已实现，等待人工 GUI 验收和非作者评审。DEV-07-A 已完成账单/元数据业务、实体与 JSON 迁移、`submissionId` 幂等、`baseRevision` 冲突、引用迁移/清理和最小启动接线。DEV-08 查询契约已完成，标签展示顺序已按 DEV-07 的 `DisplayNameOrder` 对齐。DEV-09 统计服务已完成并依赖 DEV-08 的 `QueryService`，两者均等待 PR 评审。
 
 本仓库未提供旧文档所称的整理前备份或报告目录，因此不保留失效链接。原开发文档迁移到 docs/development.md；Git 暂存区由用户管理，不自动暂存、提交或清除原有变更。实际开发以决策记录中的已确认项及后续冻结基线为准。
 

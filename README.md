@@ -13,9 +13,10 @@
 - DEV-06 记账草稿：最多一份，明确选择“保存”时写入 `draft.json`，不自动保存、不进入账本；启动后进入记一笔时恢复，离开/退出时按“保存 / 不保存”处理。
 - DEV-07 成员 A 业务/存储：账单新增/编辑/删除、分类/标签增改启停删、默认分类、引用迁移/清理、`submissionId` 幂等、`baseRevision` 冲突、启动加载和应用服务装配。
 - DEV-08 账单查询：`QueryService`/`DefaultQueryService`、`BillQuery`、`BillView` 与 `DateRange`；公共筛选、关键词匹配、三级排序和展示字段解析，标签顺序与 DEV-07 的 `DisplayNameOrder` 一致，尚未接入页面。
+- DEV-09 统计：`StatisticsService`/`DefaultStatisticsService`、`StatisticsContext`、`SelectionState`、`StatisticsView` 与 `PeriodBuckets`/`DailyTotal`/`AmountShare` 等值对象；年月周分桶、全年日聚合与日占比，纯 Java，尚未接入页面。
 - 开发规格、已确认决策、推荐分工和参考资料入口。
 
-当前已完成数据与存储底座、DEV-06 草稿生命周期、DEV-07 成员 A 的账单/元数据/存储范围，并落地 DEV-08 查询契约（待评审、未接页面）。
+当前已完成数据与存储底座、DEV-06 草稿生命周期、DEV-07 成员 A 的账单/元数据/存储范围，并落地 DEV-08 查询契约与 DEV-09 统计算法（均待评审、未接页面）。
 
 ## 工具链与依赖
 
@@ -73,6 +74,8 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar
 验证记录（2026-11-28）：`.\mvnw.cmd clean verify` 通过，171 个测试、0 失败、0 错误、0 跳过；打包生成的 JAR 与 `target/lib/` 依赖齐全，`--help` 退出 0，相对 `--data-dir` 参数退出 2。DEV-07 成员 A 的自动验证覆盖业务提交、幂等、冲突、引用迁移、启动与重启加载。
 
 验证记录（2026-11-30）：DEV-08 合并最新 `main` 后，`.\mvnw.cmd clean verify` 通过，252 个测试、0 失败、0 错误、3 跳过（headless 下跳过的 `StarFlowWindowTest`）；JAR 打包成功。查询契约已适配 `Bill.submissionId`、`Category`/`Tag` 移除 `sortOrder`、`Settings` 默认分类字段。
+
+验证记录（2026-11-30）：DEV-09 合并 `main` 与 DEV-08 后，`.\mvnw.cmd clean verify` 通过，285 个测试、0 失败、0 错误、3 跳过；JAR 打包成功。分桶、日聚合与日占比复用 DEV-08 的查询结果，统计服务未接入页面。
 
 ## 数据目录
 
