@@ -1,26 +1,25 @@
 package com.starflow.ui.entry;
 
-import java.awt.CardLayout;
 import java.lang.reflect.InvocationTargetException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-import javax.swing.JPanel;
-import javax.swing.JTextArea;
-import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 
-import com.starflow.application.entry.EntryService;
+import com.starflow.application.entry.EntryDraft;
+import com.starflow.application.entry.EntryDraftService;
 import com.starflow.application.entry.EntryDraftStore;
+import com.starflow.application.entry.EntryService;
+import com.starflow.application.persistence.StorageException;
 import com.starflow.application.result.ErrorCode;
 import com.starflow.application.result.Result;
 import com.starflow.domain.enums.BillType;
@@ -35,276 +34,380 @@ class EntryViewDraftRetentionTest {
             Instant.parse("2026-11-19T08:00:00Z"), ZoneOffset.UTC);
 
     @Test
-    void keepsDraftWhenPageIsSwitchedAwayAndBack() {
-        EntryView entryView = onEventDispatchThread(() -> new EntryView(FIXED_CLOCK));
-        JTextField amountField = onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 0));
-        JTextField dateField = onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 1));
-        JTextField timeField = onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 2));
-        JTextField purposeField = onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 3));
-        JTextField paymentField = onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 4));
-        JTextArea noteArea = onEventDispatchThread(
-                () -> EntryViewTestSupport.textArea(entryView));
-        onEventDispatchThread(() -> {
-            amountField.setText("12.30");
-            dateField.setText("2026-11-19");
-            timeField.setText("08:30:00");
-            purposeField.setText("校园午餐");
-            paymentField.setText("CASH");
-            noteArea.setText("测试备注");
-            return null;
-        });
-
-        JPanel pages = new JPanel(new CardLayout());
-        pages.add(entryView, "ENTRY");
-        pages.add(new JPanel(), "BILLS");
-        onEventDispatchThread(() -> {
-            CardLayout layout = (CardLayout) pages.getLayout();
-            layout.show(pages, "BILLS");
-            layout.show(pages, "ENTRY");
-            return null;
-        });
-
-        assertEquals("12.30", onEventDispatchThread(amountField::getText));
-        assertEquals("2026-11-19", onEventDispatchThread(dateField::getText));
-        assertEquals("08:30:00", onEventDispatchThread(timeField::getText));
-        assertEquals("校园午餐", onEventDispatchThread(purposeField::getText));
-        assertEquals("CASH", onEventDispatchThread(paymentField::getText));
-        assertEquals("测试备注", onEventDispatchThread(noteArea::getText));
-    }
-
-    @Test
-    void keepsDraftWhenServiceRejectsSubmission() {
-        EntryService rejectingService = draft -> Result.Failure.of(
-                ErrorCode.STORAGE_WRITE_FAILED, "账本保存失败。");
-        EntryView entryView = onEventDispatchThread(
-                () -> new EntryView(FIXED_CLOCK, rejectingService));
-        onEventDispatchThread(() -> {
-            EntryViewTestSupport.setValidDraft(entryView);
-            return null;
-        });
-
-        pressSave(entryView);
-
-        assertTrue(onEventDispatchThread(entryView::hasDirtyDraft));
-        assertEquals("12.30", onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 0).getText()));
-        assertTrue(onEventDispatchThread(entryView::isSaveEnabled));
-    }
-
-    @Test
-    void clearsDraftOnlyAfterSuccessfulSubmission() {
-        EntryService acceptingService = draft -> new Result.Success<>(
-                new EntryService.EntrySubmission("bill-1"));
-        EntryView entryView = onEventDispatchThread(
-                () -> new EntryView(FIXED_CLOCK, acceptingService));
-        onEventDispatchThread(() -> {
-            EntryViewTestSupport.setValidDraft(entryView);
-            return null;
-        });
-
-        pressSave(entryView);
-
-        assertFalse(onEventDispatchThread(entryView::hasDirtyDraft));
-        assertEquals("", onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 0).getText()));
-        assertEquals("2026-11-19", onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 1).getText()));
-    }
-
-    @Test
-    void removesPersistedDraftAfterSuccessfulSubmission() {
+    void savesOneExplicitDraftOffTheEdt() {
         InMemoryDraftStore store = new InMemoryDraftStore();
-        store.draft = new EntryService.EntryDraft(BillType.EXPENSE, "12.30",
-                "2026-11-19", "08:30:00", "校园午餐", "CASH", "测试备注");
-        EntryService acceptingService = draft -> new Result.Success<>(
-                new EntryService.EntrySubmission("bill-1"));
-        EntryView entryView = onEventDispatchThread(
-                () -> new EntryView(FIXED_CLOCK, acceptingService, store));
+        EntryView view = newView(acceptingService(), store);
+        setValidDraft(view);
+        AtomicReference<Boolean> completion = new AtomicReference<>();
+
         onEventDispatchThread(() -> {
-            EntryViewTestSupport.setValidDraft(entryView);
+            view.saveDraft(completion::set);
             return null;
         });
+        waitUntil(() -> completion.get() != null);
 
-        pressSave(entryView);
-        waitUntil(() -> store.clearCalls == 1);
+        assertTrue(completion.get());
+        assertEquals("12.30", store.draft.amount());
+        assertEquals(1, store.saveCalls.get());
+        assertFalse(store.accessedOnEdt);
+        assertTrue(onEventDispatchThread(view::hasPendingDraft));
+    }
+
+    @Test
+    void editingFormDoesNotPersistDraftAutomatically() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        EntryView view = newView(acceptingService(), store);
+        onEventDispatchThread(() -> {
+            view.loadPersistedDraft();
+            return null;
+        });
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
+        setValidDraft(view);
+
         assertNull(store.draft);
+        assertEquals(0, store.saveCalls.get());
+        assertFalse(store.accessedOnEdt);
+        assertTrue(onEventDispatchThread(view::hasDirtyDraft));
     }
 
     @Test
-    void keepsPersistedDraftWhenSubmissionFails() {
+    void failedExplicitSaveKeepsFormAndBlocksLeaving() {
         InMemoryDraftStore store = new InMemoryDraftStore();
-        EntryService rejectingService = draft -> Result.Failure.of(
-                ErrorCode.STORAGE_WRITE_FAILED, "账本保存失败。");
-        EntryView entryView = onEventDispatchThread(
-                () -> new EntryView(FIXED_CLOCK, rejectingService, store));
+        store.saveFailure = storageFailure("disk is read only");
+        EntryView view = newView(acceptingService(), store);
+        setValidDraft(view);
+        AtomicReference<Boolean> completion = new AtomicReference<>();
+
         onEventDispatchThread(() -> {
-            EntryViewTestSupport.setValidDraft(entryView);
+            view.saveDraft(completion::set);
             return null;
         });
+        waitUntil(() -> completion.get() != null);
 
-        pressSave(entryView);
-
-        assertEquals(0, store.clearCalls);
-        assertTrue(onEventDispatchThread(entryView::hasDirtyDraft));
-    }
-
-    @Test
-    void keepsDraftWhenUserChoosesToKeepIt() {
-        EntryView entryView = onEventDispatchThread(() -> new EntryView(FIXED_CLOCK));
-        onEventDispatchThread(() -> {
-            EntryViewTestSupport.setAmount(entryView, "12.30");
-            return null;
-        });
-
-        assertTrue(onEventDispatchThread(entryView::keepDraft));
-        assertTrue(onEventDispatchThread(entryView::hasDirtyDraft));
+        assertFalse(completion.get());
+        assertTrue(onEventDispatchThread(view::hasDirtyDraft));
         assertEquals("12.30", onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 0).getText()));
+                () -> EntryViewTestSupport.textField(view, 0).getText()));
     }
 
     @Test
-    void submitsSelectedIncomeTypeToService() {
-        AtomicReference<EntryService.EntryDraft> submitted = new AtomicReference<>();
+    void explicitNoSaveClearsFileAndFormOffTheEdt() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.draft = draft("already saved");
+        EntryView view = newView(acceptingService(), store);
+        onEventDispatchThread(() -> {
+            view.loadPersistedDraft();
+            return null;
+        });
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
+        AtomicReference<Boolean> completion = new AtomicReference<>();
+
+        onEventDispatchThread(() -> {
+            view.discardDraft(completion::set);
+            return null;
+        });
+        waitUntil(() -> completion.get() != null);
+
+        assertTrue(completion.get());
+        assertNull(store.draft);
+        assertEquals(1, store.clearCalls.get());
+        assertFalse(store.accessedOnEdt);
+        assertFalse(onEventDispatchThread(view::hasPendingDraft));
+    }
+
+    @Test
+    void failedNoSaveKeepsFormAndPreventsLeaving() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.clearFailure = storageFailure("cannot delete draft");
+        EntryView view = newView(acceptingService(), store);
+        setValidDraft(view);
+        AtomicReference<Boolean> completion = new AtomicReference<>();
+
+        onEventDispatchThread(() -> {
+            view.discardDraft(completion::set);
+            return null;
+        });
+        waitUntil(() -> completion.get() != null);
+
+        assertFalse(completion.get());
+        assertTrue(onEventDispatchThread(view::hasDirtyDraft));
+        assertTrue(onEventDispatchThread(view::hasPendingDraft));
+    }
+
+    @Test
+    void loadsSavedDraftAsynchronouslyAndRestoresIt() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.draft = new EntryDraft(BillType.INCOME, "88.00", "2026-11-19",
+                "09:10:11", "退款", "ALIPAY", "已确认保存");
+        EntryView view = newView(acceptingService(), store);
+
+        onEventDispatchThread(() -> {
+            view.loadPersistedDraft();
+            return null;
+        });
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
+
+        assertEquals("88.00", onEventDispatchThread(
+                () -> EntryViewTestSupport.textField(view, 0).getText()));
+        assertEquals("09:10:11", onEventDispatchThread(
+                () -> EntryViewTestSupport.textField(view, 2).getText()));
+        assertTrue(onEventDispatchThread(
+                () -> EntryViewTestSupport.checkBox(view, "收入").isSelected()));
+        assertTrue(onEventDispatchThread(view::hasPendingDraft));
+    }
+
+    @Test
+    void emptyPersistedDraftStillCountsAsPending() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.draft = new EntryDraft(BillType.EXPENSE, "", "", "", "", "", "");
+        EntryView view = newView(acceptingService(), store);
+
+        onEventDispatchThread(() -> {
+            view.loadPersistedDraft();
+            return null;
+        });
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
+
+        assertFalse(onEventDispatchThread(view::hasDirtyDraft));
+        assertTrue(onEventDispatchThread(view::hasPendingDraft));
+    }
+
+    @Test
+    void corruptDraftIsNotSilentlyCleared() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.loadFailure = new StorageException(StorageException.StorageFailure.INVALID_DATA,
+                "invalid JSON");
+        EntryView view = newView(acceptingService(), store);
+
+        onEventDispatchThread(() -> {
+            view.loadPersistedDraft();
+            return null;
+        });
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
+
+        assertEquals(0, store.clearCalls.get());
+        assertTrue(onEventDispatchThread(view::hasPendingDraft));
+        assertEquals("", onEventDispatchThread(
+                () -> EntryViewTestSupport.textField(view, 0).getText()));
+    }
+
+    @Test
+    void cannotReplaceUnreadableDraftWithAnEmptyDraftByChoosingSave() throws Exception {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.loadFailure = new StorageException(StorageException.StorageFailure.INVALID_DATA,
+                "invalid JSON");
+        EntryView view = newView(acceptingService(), store);
+        onEventDispatchThread(() -> {
+            view.loadPersistedDraft();
+            return null;
+        });
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
+        AtomicReference<Boolean> completion = new AtomicReference<>();
+
+        onEventDispatchThread(() -> {
+            view.saveDraft(completion::set);
+            return null;
+        });
+
+        assertEquals(Boolean.FALSE, completion.get());
+        assertEquals(0, store.saveCalls.get());
+        assertEquals(0, store.clearCalls.get());
+        assertTrue(onEventDispatchThread(view::hasPendingDraft));
+    }
+
+    @Test
+    void failedBillSubmissionRetainsFormAndPersistedDraft() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.draft = draft("saved before submit");
+        EntryService rejectingService = entry -> Result.Failure.of(
+                ErrorCode.STORAGE_WRITE_FAILED, "ledger save failed");
+        EntryView view = newView(rejectingService, store);
+        setValidDraft(view);
+
+        pressBillSave(view);
+
+        assertEquals(0, store.clearCalls.get());
+        assertTrue(onEventDispatchThread(view::hasDirtyDraft));
+        assertEquals("12.30", onEventDispatchThread(
+                () -> EntryViewTestSupport.textField(view, 0).getText()));
+    }
+
+    @Test
+    void successfulBillSubmissionClearsDraftOnlyAfterCommitSucceeds() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.draft = draft("saved before submit");
+        EntryView view = newView(acceptingService(), store);
+        setValidDraft(view);
+
+        pressBillSave(view);
+
+        assertNull(store.draft);
+        assertEquals(1, store.clearCalls.get());
+        assertFalse(onEventDispatchThread(view::hasPendingDraft));
+        assertEquals("", onEventDispatchThread(
+                () -> EntryViewTestSupport.textField(view, 0).getText()));
+        assertEquals("2026-11-19", onEventDispatchThread(
+                () -> EntryViewTestSupport.textField(view, 1).getText()));
+    }
+
+    @Test
+    void successfulBillCommitWithFailedDraftCleanupCannotBeRepeated() {
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.draft = draft("saved before submit");
+        store.clearFailure = storageFailure("cannot delete draft");
+        AtomicInteger submitCalls = new AtomicInteger();
+        EntryService countingService = draft -> {
+            submitCalls.incrementAndGet();
+            return new Result.Success<>(new EntryService.EntrySubmission("bill-1"));
+        };
+        EntryView view = newView(countingService, store);
+        setValidDraft(view);
+
+        pressBillSave(view);
+
+        assertEquals(1, submitCalls.get());
+        assertTrue(onEventDispatchThread(view::hasUnresolvedDraftCleanup));
+        assertFalse(onEventDispatchThread(view::isSaveEnabled));
+        assertTrue(onEventDispatchThread(view::hasPendingDraft));
+        store.clearFailure = null;
+        onEventDispatchThread(() -> {
+            EntryViewTestSupport.button(view, "重试清理已提交草稿").doClick();
+            return null;
+        });
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
+        assertFalse(onEventDispatchThread(view::hasUnresolvedDraftCleanup));
+        assertEquals(2, store.clearCalls.get());
+    }
+
+    @Test
+    void duplicateBillClickDuringCommitSubmitsOnlyOnceAndDisablesAllInputs() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger submitCalls = new AtomicInteger();
+        EntryService blockingService = draft -> {
+            submitCalls.incrementAndGet();
+            try {
+                if (!release.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("test did not release submission");
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("submission interrupted", exception);
+            }
+            return new Result.Success<>(new EntryService.EntrySubmission("bill-1"));
+        };
+        EntryView view = newView(blockingService, null);
+        setValidDraft(view);
+
+        onEventDispatchThread(() -> {
+            EntryViewTestSupport.saveButton(view).doClick();
+            EntryViewTestSupport.saveButton(view).doClick();
+            return null;
+        });
+        assertTrue(onEventDispatchThread(view::isSubmitting));
+        assertFalse(onEventDispatchThread(view::isSaveEnabled));
+        assertFalse(onEventDispatchThread(() -> EntryViewTestSupport.textField(view, 0).isEnabled()));
+        assertFalse(onEventDispatchThread(() -> EntryViewTestSupport.checkBox(view, "收入").isEnabled()));
+        release.countDown();
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
+
+        assertEquals(1, submitCalls.get());
+    }
+
+    @Test
+    void billSubmitUsesSelectedIncomeType() {
+        AtomicReference<EntryDraft> submitted = new AtomicReference<>();
         EntryService capturingService = draft -> {
             submitted.set(draft);
             return new Result.Success<>(new EntryService.EntrySubmission("bill-1"));
         };
-        EntryView entryView = onEventDispatchThread(
-                () -> new EntryView(FIXED_CLOCK, capturingService));
+        EntryView view = newView(capturingService, null);
+        setValidDraft(view);
         onEventDispatchThread(() -> {
-            EntryViewTestSupport.setValidDraft(entryView);
-            EntryViewTestSupport.checkBox(entryView, "收入").doClick();
+            EntryViewTestSupport.checkBox(view, "收入").doClick();
             return null;
         });
 
-        pressSave(entryView);
+        pressBillSave(view);
 
         assertEquals(BillType.INCOME, submitted.get().type());
     }
 
     @Test
-    void changingOnlyIncomeTypeMarksDraftDirty() {
-        EntryView entryView = onEventDispatchThread(() -> new EntryView(FIXED_CLOCK));
+    void changingOnlyBillTypeMarksFormDirty() {
+        EntryView view = newView(acceptingService(), null);
 
-        assertFalse(onEventDispatchThread(entryView::hasDirtyDraft));
+        assertFalse(onEventDispatchThread(view::hasDirtyDraft));
         onEventDispatchThread(() -> {
-            EntryViewTestSupport.checkBox(entryView, "收入").doClick();
+            EntryViewTestSupport.checkBox(view, "收入").doClick();
             return null;
         });
 
-        assertTrue(onEventDispatchThread(entryView::hasDirtyDraft));
+        assertTrue(onEventDispatchThread(view::hasDirtyDraft));
     }
 
     @Test
-    void restoresPersistedDraftOnStartup() {
-        InMemoryDraftStore store = new InMemoryDraftStore();
-        store.draft = new EntryService.EntryDraft(BillType.INCOME, "88.00", "2026-11-19",
-                "09:10:11", "退款", "ALIPAY", "已保存");
-        EntryView entryView = onEventDispatchThread(
-                () -> new EntryView(FIXED_CLOCK, draft -> new Result.Success<>(
-                        new EntryService.EntrySubmission("bill-1")), store));
+    void saveWithoutConfiguredDraftStorageIsNotReportedAsSuccess() {
+        EntryView view = newView(acceptingService(), null);
+        setValidDraft(view);
+        AtomicReference<Boolean> completion = new AtomicReference<>();
 
         onEventDispatchThread(() -> {
-            entryView.loadPersistedDraft();
+            view.saveDraft(completion::set);
             return null;
         });
 
-        assertEquals("88.00", onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 0).getText()));
-        assertEquals("09:10:11", onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 2).getText()));
-        assertTrue(onEventDispatchThread(
-                () -> EntryViewTestSupport.checkBox(entryView, "收入").isSelected()));
+        assertEquals(Boolean.FALSE, completion.get());
+        assertTrue(onEventDispatchThread(view::hasDirtyDraft));
     }
 
-    @Test
-    void keepsPageEmptyAndShowsErrorWhenPersistedDraftIsCorrupt() {
-        InMemoryDraftStore store = new InMemoryDraftStore();
-        store.loadFailure = new com.starflow.application.persistence.StorageException(
-                com.starflow.application.persistence.StorageException.StorageFailure.INVALID_DATA,
-                "草稿文件无效。");
-        EntryView entryView = onEventDispatchThread(
-                () -> new EntryView(FIXED_CLOCK, draft -> new Result.Success<>(
-                        new EntryService.EntrySubmission("bill-1")), store));
+    private static EntryView newView(EntryService service, InMemoryDraftStore store) {
+        EntryDraftService draftService = store == null ? null : new EntryDraftService(store);
+        return onEventDispatchThread(() -> new EntryView(FIXED_CLOCK, service, draftService));
+    }
 
+    private static EntryService acceptingService() {
+        return draft -> new Result.Success<>(new EntryService.EntrySubmission("bill-1"));
+    }
+
+    private static EntryDraft draft(String note) {
+        return new EntryDraft(BillType.EXPENSE, "12.30", "2026-11-19",
+                "08:30:00", "校园午餐", "CASH", note);
+    }
+
+    private static StorageException storageFailure(String message) {
+        return new StorageException(StorageException.StorageFailure.WRITE_FAILED, message);
+    }
+
+    private static void setValidDraft(EntryView view) {
         onEventDispatchThread(() -> {
-            entryView.loadPersistedDraft();
+            EntryViewTestSupport.setValidDraft(view);
             return null;
         });
-
-        assertEquals("", onEventDispatchThread(
-                () -> EntryViewTestSupport.textField(entryView, 0).getText()));
-        assertFalse(onEventDispatchThread(entryView::hasDirtyDraft));
     }
 
-    @Test
-    void blocksDuplicateSubmissionWhileSaving() throws Exception {
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicReference<Integer> calls = new AtomicReference<>(0);
-        EntryService slowService = draft -> {
-            calls.set(calls.get() + 1);
-            try {
-                release.await(5, TimeUnit.SECONDS);
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-            }
-            return new Result.Success<>(new EntryService.EntrySubmission("bill-1"));
-        };
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        try {
-            EntryView entryView = onEventDispatchThread(
-                    () -> new EntryView(FIXED_CLOCK, slowService, null, executor));
-            onEventDispatchThread(() -> {
-                EntryViewTestSupport.setValidDraft(entryView);
-                return null;
-            });
-
-            onEventDispatchThread(() -> {
-                EntryViewTestSupport.saveButton(entryView).doClick();
-                return null;
-            });
-            assertTrue(onEventDispatchThread(entryView::isSubmitting));
-            assertFalse(onEventDispatchThread(entryView::isSaveEnabled));
-            release.countDown();
-            waitUntil(() -> !entryView.isSubmitting());
-            assertEquals(1, calls.get());
-        } finally {
-            release.countDown();
-            executor.shutdownNow();
-        }
-    }
-
-    private static void pressSave(EntryView entryView) {
+    private static void pressBillSave(EntryView view) {
         onEventDispatchThread(() -> {
-            EntryViewTestSupport.saveButton(entryView).doClick();
+            EntryViewTestSupport.saveButton(view).doClick();
             return null;
         });
-        waitUntil(() -> !entryView.isSubmitting());
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
     }
 
     private static void waitUntil(Callable<Boolean> condition) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
-            if (Boolean.TRUE.equals(evaluate(condition))) {
-                return;
+            try {
+                if (condition.call()) {
+                    return;
+                }
+            } catch (Exception exception) {
+                throw new AssertionError(exception);
             }
             Thread.onSpinWait();
         }
         throw new AssertionError("Timed out waiting for condition");
     }
 
-    private static Boolean evaluate(Callable<Boolean> condition) {
-        try {
-            return condition.call();
-        } catch (Exception exception) {
-            throw new AssertionError(exception);
-        }
-    }
     private static <T> T onEventDispatchThread(Callable<T> task) {
         AtomicReference<T> result = new AtomicReference<>();
         AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -326,26 +429,40 @@ class EntryViewDraftRetentionTest {
     }
 
     private static final class InMemoryDraftStore implements EntryDraftStore {
-        private EntryService.EntryDraft draft;
-        private RuntimeException loadFailure;
-        private int clearCalls;
+        private volatile EntryDraft draft;
+        private volatile RuntimeException loadFailure;
+        private volatile RuntimeException saveFailure;
+        private volatile RuntimeException clearFailure;
+        private volatile boolean accessedOnEdt;
+        private final AtomicInteger saveCalls = new AtomicInteger();
+        private final AtomicInteger clearCalls = new AtomicInteger();
 
         @Override
-        public EntryService.EntryDraft load() {
+        public Optional<EntryDraft> load() {
+            accessedOnEdt |= SwingUtilities.isEventDispatchThread();
             if (loadFailure != null) {
                 throw loadFailure;
             }
-            return draft;
+            return Optional.ofNullable(draft);
         }
 
         @Override
-        public void save(EntryService.EntryDraft draft) {
+        public void save(EntryDraft draft) {
+            accessedOnEdt |= SwingUtilities.isEventDispatchThread();
+            saveCalls.incrementAndGet();
+            if (saveFailure != null) {
+                throw saveFailure;
+            }
             this.draft = draft;
         }
 
         @Override
         public void clear() {
-            clearCalls++;
+            accessedOnEdt |= SwingUtilities.isEventDispatchThread();
+            clearCalls.incrementAndGet();
+            if (clearFailure != null) {
+                throw clearFailure;
+            }
             draft = null;
         }
     }
