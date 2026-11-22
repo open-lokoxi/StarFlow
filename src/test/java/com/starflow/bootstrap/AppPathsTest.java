@@ -27,6 +27,7 @@ class AppPathsTest {
         assertEquals(expectedDirectory.resolve("data.json"), paths.dataFile());
         assertEquals(expectedDirectory.resolve("data.json.bak"), paths.backupFile());
         assertEquals(expectedDirectory.resolve("app.lock"), paths.lockFile());
+        assertEquals(expectedDirectory.resolve("draft.json"), paths.draftFile());
         assertFalse(Files.exists(expectedDirectory));
     }
 

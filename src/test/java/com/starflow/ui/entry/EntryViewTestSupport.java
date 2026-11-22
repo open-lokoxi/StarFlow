@@ -1,0 +1,123 @@
+package com.starflow.ui.entry;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.swing.AbstractButton;
+import javax.swing.JCheckBox;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+
+public final class EntryViewTestSupport {
+    private EntryViewTestSupport() {
+    }
+
+    public static void setValidDraft(EntryView entryView) {
+        setAmount(entryView, "12.30");
+        textFields(entryView).get(1).setText("2026-11-19");
+        textFields(entryView).get(3).setText("校园午餐");
+    }
+
+    public static void setAmount(EntryView entryView, String amount) {
+        textFields(entryView).get(0).setText(amount);
+    }
+
+    public static JTextField textField(EntryView entryView, int index) {
+        return textFields(entryView).get(index);
+    }
+
+    public static JTextArea textArea(EntryView entryView) {
+        return find(entryView, JTextArea.class);
+    }
+
+    public static JCheckBox checkBox(EntryView entryView, String text) {
+        List<JCheckBox> checkBoxes = new ArrayList<>();
+        collectCheckBoxes(entryView, checkBoxes);
+        for (JCheckBox checkBox : checkBoxes) {
+            if (text.equals(checkBox.getText())) {
+                return checkBox;
+            }
+        }
+        throw new IllegalStateException("CheckBox not found: " + text);
+    }
+
+    public static AbstractButton button(EntryView entryView, int index) {
+        List<AbstractButton> buttons = new ArrayList<>();
+        collectButtons(entryView, buttons);
+        if (index < 0 || index >= buttons.size()) {
+            throw new IllegalStateException("Button not found: " + index);
+        }
+        return buttons.get(index);
+    }
+
+    public static AbstractButton saveButton(EntryView entryView) {
+        List<AbstractButton> buttons = new ArrayList<>();
+        collectButtons(entryView, buttons);
+        for (AbstractButton button : buttons) {
+            if ("保存账单".equals(button.getText())) {
+                return button;
+            }
+        }
+        throw new IllegalStateException("Save button not found");
+    }
+
+    private static List<JTextField> textFields(EntryView entryView) {
+        List<JTextField> fields = new ArrayList<>();
+        collectTextFields(entryView, fields);
+        if (fields.size() < 5) {
+            throw new IllegalStateException("Unexpected field count: " + fields.size());
+        }
+        return fields;
+    }
+
+    private static void collectTextFields(Container container, List<JTextField> fields) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JTextField field) {
+                fields.add(field);
+            }
+            if (component instanceof Container child) {
+                collectTextFields(child, fields);
+            }
+        }
+    }
+
+    private static void collectButtons(Container container, List<AbstractButton> buttons) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof AbstractButton button) {
+                buttons.add(button);
+            }
+            if (component instanceof Container child) {
+                collectButtons(child, buttons);
+            }
+        }
+    }
+
+    private static void collectCheckBoxes(Container container, List<JCheckBox> checkBoxes) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JCheckBox checkBox) {
+                checkBoxes.add(checkBox);
+            }
+            if (component instanceof Container child) {
+                collectCheckBoxes(child, checkBoxes);
+            }
+        }
+    }
+
+    private static <T> T find(Container container, Class<T> type) {
+        for (Component component : container.getComponents()) {
+            if (type.isInstance(component)) {
+                return type.cast(component);
+            }
+            if (component instanceof Container child) {
+                try {
+                    return find(child, type);
+                } catch (IllegalStateException exception) {
+                    continue;
+                }
+            }
+        }
+        throw new IllegalStateException(type.getSimpleName() + " not found");
+    }
+}
