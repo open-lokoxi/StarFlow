@@ -3,6 +3,8 @@ package com.starflow.infrastructure.persistence;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,13 +26,19 @@ class JsonEntryDraftStoreTest {
     @Test
     void persistsDraftAcrossStoreInstances() throws Exception {
         AppPaths paths = new AppPaths(directory);
-        EntryDraft draft = new EntryDraft(BillType.INCOME, "12.30",
-                "2026-11-19", "08:30:00", "校园午餐", "CASH", "测试备注");
+        UUID submissionId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+        UUID tagId = UUID.randomUUID();
+        EntryDraft draft = new EntryDraft(submissionId, BillType.INCOME, "12.30",
+                "2026-11-19", "08:30:00", "校园午餐", categoryId, List.of(tagId), "CASH", "测试备注");
 
         new JsonEntryDraftStore(paths).save(draft);
 
         EntryDraft restored = new JsonEntryDraftStore(paths).load().orElseThrow();
         assertEquals(draft, restored);
+        assertEquals(submissionId, restored.submissionId());
+        assertEquals(categoryId, restored.categoryId());
+        assertEquals(List.of(tagId), restored.tagIds());
         assertTrue(Files.exists(paths.draftFile()));
         assertFalse(Files.exists(paths.dataFile()));
         try (var files = Files.list(directory)) {
@@ -47,8 +55,8 @@ class JsonEntryDraftStoreTest {
     void clearRemovesDraftFile() {
         AppPaths paths = new AppPaths(directory);
         JsonEntryDraftStore store = new JsonEntryDraftStore(paths);
-        store.save(new EntryDraft(BillType.EXPENSE, "1.00", "2026-11-19",
-                "", "午餐", "", ""));
+        store.save(new EntryDraft(UUID.randomUUID(), BillType.EXPENSE, "1.00", "2026-11-19",
+                "", "午餐", null, List.of(), "", ""));
 
         store.clear();
 
@@ -60,10 +68,10 @@ class JsonEntryDraftStoreTest {
     void savingAgainReplacesTheSingleDraftWithoutCreatingLedgerOrBackup() throws Exception {
         AppPaths paths = new AppPaths(directory);
         JsonEntryDraftStore store = new JsonEntryDraftStore(paths);
-        EntryDraft original = new EntryDraft(BillType.EXPENSE, "1.00", "2026-11-19",
-                "", "旧输入", "", "");
-        EntryDraft updated = new EntryDraft(BillType.INCOME, "2.00", "2026-11-20",
-                "10:00:00", "新输入", "CASH", "");
+        EntryDraft original = new EntryDraft(UUID.randomUUID(), BillType.EXPENSE, "1.00", "2026-11-19",
+                "", "旧输入", null, List.of(), "", "");
+        EntryDraft updated = new EntryDraft(UUID.randomUUID(), BillType.INCOME, "2.00", "2026-11-20",
+                "10:00:00", "新输入", null, List.of(), "CASH", "");
 
         store.save(original);
         store.save(updated);
@@ -96,8 +104,9 @@ class JsonEntryDraftStoreTest {
         AppPaths paths = new AppPaths(directory);
         Files.createDirectories(directory);
         Files.writeString(paths.draftFile(),
-                "{\"type\":null,\"amount\":\"1.00\",\"date\":\"2026-11-19\","
-                        + "\"time\":\"\",\"purpose\":\"餐饮\",\"paymentMethod\":\"\"}",
+                "{\"submissionId\":null,\"type\":null,\"amount\":\"1.00\",\"date\":\"2026-11-19\","
+                        + "\"time\":\"\",\"purpose\":\"餐饮\",\"categoryId\":null,"
+                        + "\"tagIds\":[],\"paymentMethod\":\"\",\"note\":\"\"}",
                 StandardCharsets.UTF_8);
 
         StorageException exception = assertThrows(StorageException.class,
@@ -105,5 +114,22 @@ class JsonEntryDraftStoreTest {
 
         assertEquals(StorageException.StorageFailure.INVALID_DATA, exception.failure());
         assertFalse(Files.exists(paths.dataFile()));
+    }
+
+    @Test
+    void upgradesLegacyDraftWithStableSubmissionId() throws Exception {
+        AppPaths paths = new AppPaths(directory);
+        Files.createDirectories(directory);
+        Files.writeString(paths.draftFile(),
+                "{\"type\":\"EXPENSE\",\"amount\":\"1.00\",\"date\":\"2026-11-19\","
+                        + "\"time\":\"\",\"purpose\":\"餐饮\",\"paymentMethod\":\"\",\"note\":\"\"}",
+                StandardCharsets.UTF_8);
+
+        EntryDraft upgraded = new JsonEntryDraftStore(paths).load().orElseThrow();
+        EntryDraft reloaded = new JsonEntryDraftStore(paths).load().orElseThrow();
+
+        assertEquals(upgraded.submissionId(), reloaded.submissionId());
+        assertEquals(null, upgraded.categoryId());
+        assertTrue(upgraded.tagIds().isEmpty());
     }
 }

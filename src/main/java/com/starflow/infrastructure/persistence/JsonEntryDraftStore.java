@@ -6,8 +6,10 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -55,9 +57,19 @@ public final class JsonEntryDraftStore implements EntryDraftStore {
                     "无法读取草稿文件。", exception);
         }
         try {
-            EntryDraftJson value = JSON.readValue(json, EntryDraftJson.class);
-            return Optional.of(new EntryDraft(value.type(), value.amount(), value.date(),
-                    value.time(), value.purpose(), value.paymentMethod(), value.note()));
+            com.fasterxml.jackson.databind.JsonNode root = JSON.readTree(json);
+            if (root == null || !root.isObject()) {
+                throw new IllegalArgumentException("草稿根节点必须为对象。");
+            }
+            EntryDraft draft;
+            if (root.has("submissionId")) {
+                draft = JSON.treeToValue(root, EntryDraftJson.class).toEntryDraft();
+            } else {
+                // DEV-06 旧草稿没有 submissionId：生成一次并立即原子写回，保证后续重试稳定。
+                draft = JSON.treeToValue(root, LegacyEntryDraftJson.class).toEntryDraft();
+                save(draft);
+            }
+            return Optional.of(draft);
         } catch (JsonProcessingException | RuntimeException exception) {
             throw new StorageException(StorageException.StorageFailure.INVALID_DATA,
                     "草稿文件无效。", exception);
@@ -136,11 +148,14 @@ public final class JsonEntryDraftStore implements EntryDraftStore {
     }
 
     private record EntryDraftJson(
+            UUID submissionId,
             BillType type,
             String amount,
             String date,
             String time,
             String purpose,
+            UUID categoryId,
+            List<UUID> tagIds,
             String paymentMethod,
             String note) {
 
@@ -150,13 +165,47 @@ public final class JsonEntryDraftStore implements EntryDraftStore {
             Objects.requireNonNull(date, "date");
             Objects.requireNonNull(time, "time");
             Objects.requireNonNull(purpose, "purpose");
+            Objects.requireNonNull(tagIds, "tagIds");
             Objects.requireNonNull(paymentMethod, "paymentMethod");
             Objects.requireNonNull(note, "note");
         }
 
         private EntryDraftJson(EntryDraft draft) {
-            this(draft.type(), draft.amount(), draft.date(), draft.time(), draft.purpose(),
-                    draft.paymentMethod(), draft.note());
+            this(draft.submissionId(), draft.type(), draft.amount(), draft.date(), draft.time(),
+                    draft.purpose(), draft.categoryId(), draft.tagIds(), draft.paymentMethod(),
+                    draft.note());
+        }
+
+        private EntryDraft toEntryDraft() {
+            Objects.requireNonNull(submissionId, "submissionId");
+            Objects.requireNonNull(tagIds, "tagIds");
+            return new EntryDraft(submissionId, type, amount, date, time, purpose, categoryId,
+                    tagIds, paymentMethod, note);
+        }
+    }
+
+    private record LegacyEntryDraftJson(
+            BillType type,
+            String amount,
+            String date,
+            String time,
+            String purpose,
+            String paymentMethod,
+            String note) {
+
+        private LegacyEntryDraftJson {
+            Objects.requireNonNull(type, "type");
+            Objects.requireNonNull(amount, "amount");
+            Objects.requireNonNull(date, "date");
+            Objects.requireNonNull(time, "time");
+            Objects.requireNonNull(purpose, "purpose");
+            Objects.requireNonNull(paymentMethod, "paymentMethod");
+            Objects.requireNonNull(note, "note");
+        }
+
+        private EntryDraft toEntryDraft() {
+            return new EntryDraft(UUID.randomUUID(), type, amount, date, time, purpose, null,
+                    List.of(), paymentMethod, note);
         }
     }
 }
