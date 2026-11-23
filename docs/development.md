@@ -6,7 +6,7 @@
 >
 > 用途：指导三人小组实现 Java 桌面应用，包括工程结构、模块边界、接口、算法、数据协议、联调和交付。
 >
-> 当前状态：JDK 21 + Maven Wrapper 工程、Swing 导航/记一笔表单骨架、六实体/引用校验、JSON 编解码与文件仓储、独立记账草稿生命周期已实现；真实账本服务、数据目录单实例锁、账本启动恢复编排、正式账单/统计/导入页面和导入服务仍未实现。第一版线框图已提交，网页原型和脱敏样本待提供。
+> 当前状态：JDK 21 + Maven Wrapper 工程、Swing 导航/记一笔表单骨架、六实体/引用校验、JSON 编解码与文件仓储、独立记账草稿生命周期已实现；DEV-07 账单与元数据契约已于 2026-11-23 冻结待评审，但账单 CRUD、幂等提交、默认分类、引用清理、真实账本启动接线、数据目录单实例锁、正式账单/统计/导入页面和导入服务仍未实现。第一版线框图已提交，网页原型和脱敏样本待提供。
 
 本文是实际开发依据，不是课程报告模板。这里不安排报告排版、插图占位或作业要求映射，也不把设计方案写成已经实现的功能。
 
@@ -110,7 +110,7 @@
 
 ### 4.1 当前工程布局与目标包结构
 
-直接使用当前 StarFlow 仓库根目录，不嵌套子工程。根 pom.xml 是构建配置唯一来源，Wrapper 固定 Maven，源码按 main/test 分离。目录中只有入口、导航、路径和金额等基础能力，业务模型与各服务尚待实现。
+直接使用当前 StarFlow 仓库根目录，不嵌套子工程。根 pom.xml 是构建配置唯一来源，Wrapper 固定 Maven，源码按 main/test 分离。目录中已有入口、导航、路径、金额、领域模型、JSON 文件仓储和提交协调器；DEV-07 账单与元数据接口/命令已冻结待评审，真实业务服务和页面接线尚待实现。
 
 ```text
 StarFlow/
@@ -303,11 +303,10 @@ source 表示账单来源，paymentMethod 表示支付方式。例如手动记�
 | colorHex | String | 必填 | 必填 | `#RRGGBB` |
 | enabled | boolean | 必填 | 必填 | 默认 true |
 | builtIn | boolean | 必填 | 不存在 | 默认 false，内置分类为 true；仅说明来源，不限制改名、停用或删除 |
-| sortOrder | int | 必填 | 必填 | ≥0；重复值时按名称、ID 稳定排序 |
 | createdAt | LocalDateTime | 必填 | 必填 | 创建时间 |
 | updatedAt | LocalDateTime | 必填 | 必填 | 不早于创建时间 |
 
-Tag 不增加 categoryId。enabled=false 仍是有效实体，可以显示历史引用；它只是不能成为新账单的新选择。
+Tag 不增加 categoryId。enabled=false 仍是有效实体，可以显示历史引用；它只是不能成为新账单的新选择。分类和标签不再使用 `sortOrder`：管理页与选择控件统一按 `Locale.CHINA` 中文 Collator 的名称顺序展示，名称相同时按 UUID 升序，启用和停用项处于同一序列，停用项只附状态标识。这是 DEV-07 冻结契约，实体/JSON 迁移在评审通过后的实现提交完成；当前 schemaVersion 保持 1，不兼容旧开发期文件。
 
 ### 5.6 ImportBatch
 
@@ -338,6 +337,10 @@ acceptedRows 记录当时提交数量，不随以后删除账单而减少；不�
 | lastCalendarMetric | CalendarMetric | 是 | INCOME / EXPENSE / TOTAL，初始 EXPENSE |
 | lastCategoryId | UUID | 否 | 恢复的分类筛选；引用失效则清空 |
 | lastTagIds | List<UUID> | 是 | 默认 []，恢复的标签筛选，清理失效 ID |
+| defaultIncomeCategoryId | UUID | 是 | 收入默认分类：存在、启用且 scope=INCOME/BOTH；不允许为空 |
+| defaultExpenseCategoryId | UUID | 是 | 支出默认分类：存在、启用且 scope=EXPENSE/BOTH；不允许为空 |
+
+首次初始化新增一个 BOTH 分类“默认分类”（builtIn=true、iconKey=inbox、colorHex=#777777），两个默认字段都指向它。两项可指向同一个 BOTH 分类。默认分类禁止停用、禁止删除；切换默认项不会迁移历史账单。设置页一次 `setDefaultCategories` 原子保存两个字段。
 
 不保存临时图表选择、关键词、导入预览和未提交表单。恢复偏好后，页面必须显示生效的筛选项，不让用户误以为账单丢失。之前说明书出现的 lastTagId 单值在正式落地前统一为 lastTagIds；若已有真实数据则需要迁移。
 
@@ -346,7 +349,7 @@ acceptedRows 记录当时提交数量，不随以后删除账单而减少；不�
 | 对象 | 最少字段 | 用途 |
 |---|---|---|
 | AppSnapshot | revision、AppData、ID 索引 | 只读的已提交快照，revision 仅运行期递增 |
-| BillDraft | 编辑 ID、表单字段、dirty、returnContext | 保留未提交修改 |
+| EntryDraft | submissionId、表单字段、categoryId、tagIds | 只保留新增账单的未提交输入；编辑不使用草稿 |
 | BillQuery | type?、categoryId?、tagIds、keyword、importBatchId? | 所有图表与明细共享公共筛选 |
 | StatisticsContext | mode、anchorDate、metric、query、selection | 统一驱动联动 |
 | DateRange | startInclusive、endExclusive | 所有范围都左闭右开 |
@@ -357,70 +360,64 @@ acceptedRows 记录当时提交数量，不随以后删除账单而减少；不�
 | ImportRowDraft | rowNumber、rawValues、normalized、errors、duplicateReason、selected | 逐行预览和错误定位 |
 
 不要把统计结果写回 AppData，也不要把存储对象直接作为可编辑表格行。
-
 ## 6. 服务接口与提交契约
 
 ### 6.1 接口设计
 
-以下是用于团队评审的方法签名，不是当前已有代码。业务规则已确认；Result、DTO 和端口的 Java 类型仍需共同评审后落地，不能各自复制一套。
+截至 2026-11-23，DEV-07 进入**契约冻结（待评审）**阶段。契约冻结提交只落地接口、命令、结果和只读 DTO；业务实现、实体字段迁移、JSON 协议更新和页面接线尚未完成，不能把本节当作已可用功能。
 
-共享接口尚待团队评审：Result、DTO、仓储加载/保存结果需要补齐。deleteCategory 使用 DeleteCategoryCommand，包含 categoryId、incomeReplacementId、expenseReplacementId；无引用时替代项可空，有对应类型引用时必须提供启用且兼容的替代项。当前不创建返回假成功的服务占位实现。
+共享契约以代码为唯一来源：
+
+- `com.starflow.application.bill`：`BillService`、`CreateBillCommand`、`UpdateBillCommand`、`DeleteBillCommand`、`UpdateBillReferencesCommand`。
+- `com.starflow.application.metadata`：`MetadataService`、`MetadataUsageService` 及分类/标签命令、引用摘要 DTO。
+- `com.starflow.application.result`：`Result<T>`、`CommandSuccess<T>` 和错误码。
+- `com.starflow.application.entry`：`EntryDraft` 仅表示新增账单草稿。
 
 ```java
-interface DataRepository {
-    LoadResult load();
-    SaveResult saveSnapshot(AppData candidate);
-    LoadResult recoverBackup();
-}
-
-interface JsonCodec {
-    String serialize(AppData data);
-    AppData deserialize(String json);
-}
-
 interface BillService {
-    Result<Bill> create(CreateBillCommand command);
-    Result<Bill> update(UUID billId, UpdateBillCommand command);
-    Result<Void> delete(UUID billId);
+    Result<CommandSuccess<Bill>> create(CreateBillCommand command);
+    Result<CommandSuccess<Bill>> update(UpdateBillCommand command);
+    Result<CommandSuccess<Void>> delete(DeleteBillCommand command);
+    Result<CommandSuccess<Void>> updateReferences(UpdateBillReferencesCommand command);
 }
 
 interface MetadataService {
-    Result<Category> createCategory(CategoryInput input);
-    Result<Category> updateCategory(UUID id, CategoryInput input);
-    Result<Void> disableCategory(UUID id);
-    Result<Void> deleteCategory(DeleteCategoryCommand command);
-    Result<Tag> createTag(TagInput input);
-    Result<Tag> updateTag(UUID id, TagInput input);
-    Result<Void> disableTag(UUID id);
-    Result<Void> deleteTag(UUID id, boolean confirmedUnlink);
+    Result<CommandSuccess<Category>> createCategory(CreateCategoryCommand command);
+    Result<CommandSuccess<Category>> updateCategory(UpdateCategoryCommand command);
+    Result<CommandSuccess<Category>> setCategoryEnabled(SetCategoryEnabledCommand command);
+    Result<CommandSuccess<Void>> deleteCategory(DeleteCategoryCommand command);
+
+    Result<CommandSuccess<Tag>> createTag(CreateTagCommand command);
+    Result<CommandSuccess<Tag>> updateTag(UpdateTagCommand command);
+    Result<CommandSuccess<Tag>> setTagEnabled(SetTagEnabledCommand command);
+    Result<CommandSuccess<Void>> deleteTag(DeleteTagCommand command);
+
+    Result<CommandSuccess<Settings>> setDefaultCategories(SetDefaultCategoriesCommand command);
 }
 
-interface QueryService {
-    List<BillView> query(AppSnapshot snapshot, BillQuery query,
-                         DateRange range, BillType temporaryType);
-}
-
-interface StatisticsService {
-    StatisticsView calculate(AppSnapshot snapshot, StatisticsContext context);
-}
-
-interface ImportService {
-    ImportSession preview(ImportRequest request, AppSnapshot snapshot);
-    Result<ImportResult> commit(ImportCommitCommand command);
+interface MetadataUsageService {
+    CategoryUsage categoryUsage(UUID categoryId);
+    TagUsage tagUsage(UUID tagId);
+    DisabledReferenceReport disabledReferenceReport();
 }
 ```
 
-QueryService 的 range、temporaryType 可以为空，但调用者必须明确需要的范围。正常账单详细列表应传当前周期范围；全年日历应传整年范围；不能用 null 当作“当前周期”。
+`CommandSuccess<T>` 表示已写入磁盘并安装快照；包含 `value`、`revision`、`committed` 和通知失败 `warnings`。幂等命中时 `committed=false`，但不得误报为保存失败。`MetadataUsageService` 为只读切片，直接返回不可变报告，不包 `Result`。
 
-方法返回提交成功意味着磁盘和内存都已经接受这次业务变化，不能只是排入异步队列。实际 UI 使用后台任务调用这些同步核心方法，完成后切回 GUI 线程更新。
+### 6.2 命令与幂等边界
 
-### 6.2 命令边界
-
-- CreateBillCommand 不允许调用者提供 id、createdAt、source 或 importBatchId；手动新增由服务统一赋值。
-- UpdateBillCommand 只包含可编辑业务字段，不能覆盖来源、ID、创建时间。
-- ImportCommitCommand 包含 sessionId、预览基准 revision、选中行和分类/标签映射；不能信任页面传来的“已校验”标记。
-- CategoryInput 和 TagInput 不包含由用户随意指定的历史时间戳。
-- 保存前必须重新检查引用和范围，不能只依赖 GUI 的下拉框过滤。
+- `CreateBillCommand` 不包含账单 ID、创建时间、来源或导入批次；手动新增由服务生成，且必须携带进入新增流程时生成并随草稿持久化的 `submissionId`。
+- `UpdateBillCommand` 携带 `billId` 和 `baseRevision`，只包含可编辑业务字段，不覆盖 ID、来源、创建时间或导入批次。
+- `DeleteBillCommand` 携带 `billId` 和 `baseRevision`；删除确认由账单详细页负责。
+- `UpdateBillReferencesCommand` 携带 `baseRevision` 和 1～500 条引用更新；每条包含必有 `billId`、必有 `categoryId` 与完整 `tagIds`，不得重复账单，只允许修改分类/标签引用。整批一次候选、一次提交、一次通知，revision 只加 1。
+- 分类/标签的更新、启停、删除和默认分类设置携带 `baseRevision`；创建不携带。
+- `DeleteCategoryCommand`、`DeleteTagCommand` 必须显式 `confirmed=true`。分类删除时收入引用默认迁移到收入默认分类、支出引用默认迁移到支出默认分类；有引用且未指定替代项时使用默认项，用户可指定其他启用且类型兼容的替代项。替代项不得等于被删分类。
+- `SetDefaultCategoriesCommand` 一次原子保存收入默认分类和支出默认分类；两项均非空，必须分别启用且与收入/支出兼容，可为同一个 BOTH 分类。
+- 同一 `submissionId`、相同规范化业务输入：返回已有账单并视为幂等成功；内容不同：返回 `SUBMISSION_CONFLICT`，保留草稿；绝不生成第二笔账单。
+- 编辑/删除/批量引用/元数据操作看到旧 revision：返回 `STALE_SNAPSHOT`，页面刷新并重新确认，不自动重放。
+- 金额以 `long amountCent` 传入，UI 使用 `Money.parseCent`，服务再次校验；时间以 `LocalDate + LocalTime? + TimePrecision` 表达，服务组装 `occurredAt`。
+- `CategoryInput`/`TagInput` 不包含历史时间戳；创建/更新时间由注入的 `Clock` 生成。
+- 保存前必须重新检查分类、标签、默认分类和引用范围，不能只依赖 GUI 下拉框。
 
 ### 6.3 一次修改如何执行
 
@@ -432,10 +429,10 @@ UI 创建命令
   -> repository.saveSnapshot(candidate)
   -> 成功后替换 AppSnapshot，revision + 1
   -> 发布一次 DataChanged 通知
-  -> GUI 线程刷新、清理草稿、显示成功
+  -> GUI 线程刷新、清理草稿、显示成功或警告
 ```
 
-第一版不允许并发写入：保存期间所有修改入口禁用，重复点击不得提交第二次。读取继续使用上一次已提交快照。偏好也走同一个协调器，不能用另一条线程把旧账本覆盖回去。
+第一版不允许并发写入：保存期间禁用修改入口，重复点击不得提交第二次。读取继续使用上一次已提交快照。通知失败不能改变已提交事实；业务层以 `warnings` 返回，不得诱导再次提交。
 
 ### 6.4 错误契约
 
@@ -443,9 +440,11 @@ UI 创建命令
 
 | code | 语义 | UI 行为 |
 |---|---|---|
-| VALIDATION_ERROR | 输入或对象约束不满足 | 标注字段，保留草稿 |
-| NOT_FOUND | 编辑目标已不存在 | 提示并返回列表 |
-| REFERENCE_CONFLICT | 分类仍被引用等 | 显示影响数量和可替代操作 |
+| VALIDATION_ERROR | 输入或命令约束不满足，含 `confirmed=false` | 标注字段，保留草稿 |
+| NOT_FOUND | 编辑/删除目标已不存在 | 提示并刷新返回列表 |
+| REFERENCE_CONFLICT | 默认分类仍被设置、分类范围不兼容或删除引用冲突 | 显示影响摘要和可替代操作 |
+| STALE_SNAPSHOT | 基于旧 revision 的编辑/删除/清理/元数据操作 | 刷新最新状态，重新确认后由用户重试 |
+| SUBMISSION_CONFLICT | 同一 submissionId 对应的账单内容不同 | 明示已提交且内容不一致，保留当前草稿 |
 | UNSUPPORTED_FORMAT | 文件格式未支持 | 返回选择/映射步骤 |
 | IMPORT_PREVIEW_STALE | 预览后账本已变化 | 重新校验并展示变化，等待重新确认 |
 | STORAGE_READ_FAILED | 读取失败 | 展示重试/恢复入口 |
@@ -471,6 +470,22 @@ NavigationService 保存当前草稿和返回上下文，不在每次切换时�
 | IMPORT | 文件、映射、逐行预览、错误与重复提示、勾选、确认、结果 | Choose、Map、Validate、Confirm、Cancel、ViewBatch |
 
 每页至少有 EMPTY、READY、BUSY、ERROR 状态。新增页还应区分 NEW/EDIT，导入页使用独立步骤状态机。错误不是整页永久不可用；例如写入失败应允许修正权限后重试。
+
+#### DEV-07 新增、编辑、删除与元数据冻结规则
+
+- 只允许新增账单使用 `draft.json`；编辑账单不生成草稿。编辑离开时若存在未保存修改，仅提示“放弃修改 / 取消”。
+- 新增成功后清空金额、用途、备注和标签，保留日期、收支类型作为基线；编辑成功返回账单详细页，并明确提示是否仍符合当前筛选。
+- 分类/标签管理二级页的完整表单在往返时保留。返回后若原分类/标签被删除或停用，提示重新确认，其他字段不清空。
+- 删除账单、分类、标签前均显示影响摘要；分类/标签删除始终以 `confirmed=true` 执行，引用数大于 0 时展示可展开账单清单。
+- 删除被引用分类时按账单类型迁移到对应默认分类，用户可在确认页改选启用且类型兼容的替代项；无引用时不需要替代项。
+- 删除标签原子清除全部 `bill.tagIds` 并删除标签，`ImportBatch.acceptedRows` 不回溯。
+- 停用分类/标签保留历史引用，只阻止新选择；编辑旧账单可保留原停用项，改选分类或新增标签必须是启用项。
+- 全局页面显示失效引用悬浮提醒：统计仅含停用分类/停用标签的引用，展示受影响账单数、停用分类数和停用标签数；可在本次运行期临时关闭，下次启动若问题仍存在则继续显示。点击进入专用清理页。
+- 清理页按单笔即时提交；多笔批量改选一次提交。整批最多 500 笔，一次候选、一次提交、一次通知。快照 revision 变化返回 `STALE_SNAPSHOT`，刷新后由用户重新确认。
+- 删除分类/标签后清理 `Settings.lastCategoryId` / `lastTagIds` 的失效引用；删除时改写草稿不是跨文件事务，草稿在下次打开时按最新快照协调并提示。
+- 编辑/删除账单仅从账单详细页进入，记一笔页不提供最近记录。
+- 首次初始化账本立即写入 `data.json`；主文件和备份都不存在且没有账本 tmp 时才初始化。主文件损坏、读取失败或仅有 tmp 时显示错误并退出，不覆盖、不删除、不自动恢复，完整恢复界面留给 DEV-15。
+- DEV-07 最小启动接线不接入单实例锁，锁与受控退出属于 DEV-15。
 
 ### 7.2 记一笔
 
@@ -823,7 +838,7 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 | DEV-04 | A | JsonCodec 与保存/恢复仓储 | 03 | 往返正确，写入失败保持旧状态 |
 | DEV-05 | A | 快照、门禁、提交协调器和变更通知 | 04 | 连点不会重复；偏好不覆盖账单 |
 | DEV-06 | B | 导航、记账草稿和可替换服务连接 | 01、03 | 主页面和二级页能往返保留草稿 |
-| DEV-07 | A+B | 新增/编辑/删除及元数据闭环 | 05、06 | 正常/失败/重启均验证；验证账单提交与 `draft.json` 清理间异常退出不会重复新增，冻结并测试幂等提交契约 |
+| DEV-07 | A+B（A 主业务/存储，B 主页面） | 新增/编辑/删除及元数据闭环 | 05、06 | 契约冻结待评审；实现需验证正常/失败/重启，并验证账单提交与 `draft.json` 清理间异常退出不会重复新增 |
 | DEV-08 | C | BillQuery、排序与列表 DTO | 03 | 类型/分类/标签/关键词口径统一 |
 | DEV-09 | C | 周期分桶、每日聚合与比例 | 08 | 闰年、月边界、跨年周和除零用例通过 |
 | DEV-10 | C（B 集成） | 柱图与全年日历组件 | 06、09 | 命中返回明确桶/日期，可绘制局部占比 |
@@ -860,7 +875,7 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 | DEV-04 | 已完成 | `JsonCodec` 严格 JSON 编解码、固定时间格式、未知/缺失字段拒绝、DTO 到领域构造与 `AppSnapshot` 引用校验已完成；`JsonFileRepository` 实现临时文件回读校验、备份更新、原子替换和显式备份恢复，故障注入覆盖提交前失败与主文件保护 | 锁、启动恢复编排和用户确认界面属于 DEV-15；本次未接 UI |
 | DEV-05 | 已完成 | `Result<T>`、`SnapshotStore`、非阻塞修改门禁、提交协调器、同步 `DataChanged` 通知和 `commitSettings` 已实现；成功提交先写盘后安装快照，revision 恰好 +1，失败保留旧快照，监听器异常不改变已成功提交 | 偏好批量/退出保存、真实启动加载与恢复编排分别属于后续服务或 DEV-15；本阶段未接 UI |
 | DEV-06 | 整改实现完成，待评审/GUI 验收 | 三项主导航和新增账单表单骨架；独立 `EntryDraft` 值对象、应用层 `EntryDraftService`/存储端口；明确保存才写唯一 `draft.json`，启动异步恢复；退出/离开提示为“是否保存草稿”且仅“保存”“不保存”，关闭弹窗取消；文件操作后台执行；提交期间禁用所有表单控件；提交成功后清理，失败时保留表单；账单已成功但清理失败时锁住重复提交并提供重试 | 真实账单提交/跨文件崩溃幂等属于 DEV-07；分类/多标签二级页和最近记录未纳入本阶段；尚待完整人工 GUI 验收和另一位成员评审 |
-
+| DEV-07 | 待评审（契约冻结） | 2026-11-23 已落地 `BillService`/`MetadataService`/`MetadataUsageService`、命令与引用摘要 DTO、`CommandSuccess<T>`、`EntryDraft` 新契约、中文 Collator 排序工具和结构与边界单测；`STALE_SNAPSHOT`/`SUBMISSION_CONFLICT` 错误码已声明 | 账单/元数据业务实现、实体/JSON 迁移、幂等提交、启动接线、页面接入均未完成；需 B/C 评审契约后再进入实现 |
 本机 JDK 21.0.12.1 / Maven 3.9.16 已于 2026-11-19 运行 `clean verify`：99 个用例全部通过；新增 DEV-05 覆盖先保存后替换、revision 恰好 +1、失败保持旧快照、异常后重新读取确认、非连续 revision 拒绝、非阻塞 BUSY、门禁内偏好重放、读取旧快照、同步通知隔离和监听器异常不误报保存失败，并增加协调器与真实 JSON 仓储的临时目录闭环。既有用例继续覆盖 JSON 往返、时间格式、未知/缺失/null 字段、引用校验、主文件/备份保存、提交前故障注入和显式恢复。已检查打包后的 --help（退出 0）及空 --data-dir（退出 2）；未启动 GUI、未验证完整业务闭环。DEV-04 曾于 18:55 被直接推送到 main，19:00 以 revert 撤销，随后经 PR #5 于 19:05 正常合并；该异常历史已如实记录，不回写共享历史。 本机受限环境默认用户临时目录不可清理，因此上述全量验证通过设置 Maven 进程及派生测试进程的 `TEMP`/`TMP` 指向仓库内 `.build-tools/surefire-temp` 完成；未修改测试源码或关闭测试。
 
 2026-11-21 DEV-06 草稿整改：新增应用层 `EntryDraft`/`EntryDraftService`；仅在用户明确选择“保存”时将唯一草稿写入 `%LOCALAPPDATA%/StarFlow/draft.json`（或 `--data-dir` 指定目录），不做自动保存，不写入账本快照。启动进入记一笔时后台恢复；有草稿/未完成输入的退出与离开提示仅“保存”“不保存”，关闭提示取消操作；保存/删除失败停留原页。提交期间禁用表单，提交失败保留内容；提交成功后清理草稿，清理失败锁定二次提交并允许重试。新增后台线程、精确提示决策、重复提交/失败保留/空草稿恢复/清理失败等自动覆盖。`clean verify`：16 个测试类、138 个用例通过，0 失败、0 错误、0 跳过；Maven 构建成功。GUI 人工验收和非作者评审仍未完成。账单落盘与草稿清理的崩溃间隙由 DEV-07 冻结并验证幂等契约。
@@ -1065,8 +1080,8 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 - 待明确：具体成员认领、线框图中未定义的交互细节、导入格式及特殊交易语义；AI/Excel/第三方主题后续单独安排。
 - 已提供：第一版线框图 SVG 源文件和 PNG 预览。
 - 待提供：网页原型、脱敏微信/支付宝导出样本。
-- 待实现：完整业务服务、锁与启动恢复编排、其余正式页面、统计与导入、带运行时的 Windows 打包；DEV-04 的编解码与文件仓储、DEV-05 的提交协调器已完成，但尚未接入新增账单等业务 UI。
-- 进度说明：环境与业务规则确认已完成；DEV-02 默认配置/Clock、DEV-03 实体/校验、DEV-04 JSON 编解码/文件仓储、DEV-05 提交协调器已完成。DEV-06 独立草稿生命周期整改已实现，等待人工 GUI 验收和非作者评审；DEV-01 仍有共享接口评审事项。不能将领域和存储单元测试通过当作完整账单业务闭环完成。
+- 待实现：DEV-07 账单/元数据业务与启动接线、单实例锁与完整恢复编排、其余正式页面、统计与导入、带运行时的 Windows 打包；DEV-04 的编解码与文件仓储、DEV-05 的提交协调器已完成，但尚未接入新增账单等业务 UI。
+- 进度说明：环境与业务规则确认已完成；DEV-02 默认配置/Clock、DEV-03 实体/校验、DEV-04 JSON 编解码/文件仓储、DEV-05 提交协调器已完成。DEV-06 独立草稿生命周期整改已实现，等待人工 GUI 验收和非作者评审。DEV-07 契约冻结待评审：账单/元数据/引用摘要接口、命令 DTO、`CommandSuccess<T>`、`EntryDraft` 新形状、中文排序工具和 `STALE_SNAPSHOT`/`SUBMISSION_CONFLICT` 已落文件；实体与 JSON 迁移、幂等提交、业务实现、启动接线和页面接入均未完成。不能将接口和结构测试通过当作完整账单业务闭环完成。
 
 本仓库未提供旧文档所称的整理前备份或报告目录，因此不保留失效链接。原开发文档迁移到 docs/development.md；Git 暂存区由用户管理，不自动暂存、提交或清除原有变更。实际开发以决策记录中的已确认项及后续冻结基线为准。
 
