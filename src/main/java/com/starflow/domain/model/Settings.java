@@ -19,12 +19,16 @@ public record Settings(
         LocalDate lastSelectedDate,
         CalendarMetric lastCalendarMetric,
         UUID lastCategoryId,
-        List<UUID> lastTagIds) {
+        List<UUID> lastTagIds,
+        UUID defaultIncomeCategoryId,
+        UUID defaultExpenseCategoryId) {
 
     public Settings {
         requireNonNull(lastViewMode, "lastViewMode");
         requireNonNull(lastSelectedDate, "lastSelectedDate");
         requireNonNull(lastCalendarMetric, "lastCalendarMetric");
+        requireNonNull(defaultIncomeCategoryId, "defaultIncomeCategoryId");
+        requireNonNull(defaultExpenseCategoryId, "defaultExpenseCategoryId");
         if (lastTagIds == null) {
             throw new DomainValidationException("lastTagIds", "lastTagIds 不能为空。");
         }
@@ -40,9 +44,11 @@ public record Settings(
         lastTagIds = List.copyOf(unique);
     }
 
-    public static Settings defaults(LocalDate today) {
+    public static Settings defaults(LocalDate today, UUID defaultCategoryId) {
         requireNonNull(today, "today");
-        return new Settings(ViewMode.MONTH, today, CalendarMetric.EXPENSE, null, List.of());
+        requireNonNull(defaultCategoryId, "defaultCategoryId");
+        return new Settings(ViewMode.MONTH, today, CalendarMetric.EXPENSE, null, List.of(),
+                defaultCategoryId, defaultCategoryId);
     }
 
     @Override

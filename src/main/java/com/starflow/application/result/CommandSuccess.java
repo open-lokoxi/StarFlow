@@ -11,6 +11,7 @@ import com.starflow.application.commit.NotificationFailure;
  * <p>{@code committed=false} 仅用于幂等命中：目标状态已经存在，本次调用没有新增磁盘变更。
  * 通知监听器失败不影响已提交事实，通过 warnings 返回。
  */
+// Void-valued successful commands intentionally carry a null value.
 public record CommandSuccess<T>(
         T value,
         long revision,
@@ -18,7 +19,6 @@ public record CommandSuccess<T>(
         List<NotificationFailure> warnings) {
 
     public CommandSuccess {
-        Objects.requireNonNull(value, "value");
         if (revision < 0) {
             throw new IllegalArgumentException("revision 不能为负数。");
         }

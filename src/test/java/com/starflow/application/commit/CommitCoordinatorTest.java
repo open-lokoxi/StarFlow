@@ -288,7 +288,8 @@ class CommitCoordinatorTest {
 
         Result<CommitSuccess> settingsResult = coordinator.commitSettings(settings ->
                 new Settings(ViewMode.YEAR, settings.lastSelectedDate(), CalendarMetric.INCOME,
-                        settings.lastCategoryId(), settings.lastTagIds()));
+                        settings.lastCategoryId(), settings.lastTagIds(),
+                        settings.defaultIncomeCategoryId(), settings.defaultExpenseCategoryId()));
 
         Result.Success<CommitSuccess> success = success(settingsResult);
         assertEquals(2, success.value().newRevision());

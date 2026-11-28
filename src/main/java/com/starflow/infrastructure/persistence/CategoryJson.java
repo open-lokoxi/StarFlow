@@ -14,7 +14,6 @@ record CategoryJson(
         @JsonProperty(value = "colorHex", required = true) String colorHex,
         @JsonProperty(value = "enabled", required = true) Boolean enabled,
         @JsonProperty(value = "builtIn", required = true) Boolean builtIn,
-        @JsonProperty(value = "sortOrder", required = true) Integer sortOrder,
         @JsonProperty(value = "createdAt", required = true) LocalDateTime createdAt,
         @JsonProperty(value = "updatedAt", required = true) LocalDateTime updatedAt) {
 }

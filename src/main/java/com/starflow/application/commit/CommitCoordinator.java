@@ -73,6 +73,9 @@ public final class CommitCoordinator {
         AppData candidate;
         try {
             candidate = candidateFactory.apply(previous);
+        } catch (CommandRejectedException exception) {
+            return new Result.Failure<>(exception.code(), exception.getMessage(),
+                    exception.fieldErrors(), null, null, exception);
         } catch (DomainValidationException exception) {
             return validationFailure(exception);
         } catch (RuntimeException exception) {
