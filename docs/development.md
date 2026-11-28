@@ -1,6 +1,6 @@
 # 星记开发文档
 
-> 更新：2026-11-21
+> 更新：2026-11-28
 >
 > 项目目录：仓库根目录 `StarFlow/`（当前工作区 `C:\sakura\dev\StarFlow`）
 >
@@ -110,7 +110,7 @@
 
 ### 4.1 当前工程布局与目标包结构
 
-直接使用当前 StarFlow 仓库根目录，不嵌套子工程。根 pom.xml 是构建配置唯一来源，Wrapper 固定 Maven，源码按 main/test 分离。目录中已有入口、导航、路径、金额、领域模型、JSON 文件仓储和提交协调器；DEV-07 账单与元数据接口/命令已冻结待评审，真实业务服务和页面接线尚待实现。
+直接使用当前 StarFlow 仓库根目录，不嵌套子工程。根 pom.xml 是构建配置唯一来源，Wrapper 固定 Maven，源码按 main/test 分离。目录中已有入口、导航、路径、金额、领域模型、JSON 文件仓储和提交协调器；DEV-07-A 的账单与元数据业务、存储迁移和最小启动接线已实现。
 
 ```text
 StarFlow/
@@ -306,7 +306,7 @@ source 表示账单来源，paymentMethod 表示支付方式。例如手动记�
 | createdAt | LocalDateTime | 必填 | 必填 | 创建时间 |
 | updatedAt | LocalDateTime | 必填 | 必填 | 不早于创建时间 |
 
-Tag 不增加 categoryId。enabled=false 仍是有效实体，可以显示历史引用；它只是不能成为新账单的新选择。分类和标签不再使用 `sortOrder`：管理页与选择控件统一按 `Locale.CHINA` 中文 Collator 的名称顺序展示，名称相同时按 UUID 升序，启用和停用项处于同一序列，停用项只附状态标识。这是 DEV-07 冻结契约，实体/JSON 迁移在评审通过后的实现提交完成；当前 schemaVersion 保持 1，不兼容旧开发期文件。
+Tag 不增加 categoryId。enabled=false 仍是有效实体，可以显示历史引用；它只是不能成为新账单的新选择。分类和标签不再使用 `sortOrder`：管理页与选择控件统一按 `Locale.CHINA` 中文 Collator 的名称顺序展示，名称相同时按 UUID 升序，启用和停用项处于同一序列，停用项只附状态标识。这是 DEV-07 已落地的实体与 JSON 契约；当前 schemaVersion 保持 1，不兼容旧开发期 `sortOrder` 文件。
 
 ### 5.6 ImportBatch
 
@@ -364,7 +364,7 @@ acceptedRows 记录当时提交数量，不随以后删除账单而减少；不�
 
 ### 6.1 接口设计
 
-截至 2026-11-23，DEV-07 进入**契约冻结（待评审）**阶段。契约冻结提交只落地接口、命令、结果和只读 DTO；业务实现、实体字段迁移、JSON 协议更新和页面接线尚未完成，不能把本节当作已可用功能。
+截至 2026-11-28，DEV-07 的成员 A 业务与存储实现已落地：`DefaultBillService`、`DefaultMetadataService`、`DefaultMetadataUsageService` 和 `DefaultEntryService` 已接入提交协调器；实体与 JSON 已加入 `submissionId`、默认分类字段并移除 `sortOrder`；新增账单支持相同 `submissionId` 幂等重试，编辑/删除/元数据命令校验 `baseRevision`。启动已加载或首次初始化 `data.json`，并对备份、tmp 和 recovery 残留执行保护性检查。
 
 共享契约以代码为唯一来源：
 
@@ -870,15 +870,16 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 | 任务 | 状态 | 已完成与验证 | 剩余事项 |
 |---|---|---|---|
 | DEV-01 | 部分完成 | JDK 21、Maven/Wrapper、依赖与业务规则均已确认并配置 | 共享 Java 模型/DTO/Result/端口仍需团队评审 |
-| DEV-02 | 已完成 | App、Swing 骨架、AppPaths、Maven/Wrapper、JUnit、可注入 Clock、默认 9 类配置和内存应用装配已完成；当前 test 通过 | 锁、生命周期和持久化启动/退出仍属于后续任务 |
+| DEV-02 | 已完成 | App、Swing 骨架、AppPaths、Maven/Wrapper、JUnit、可注入 Clock 和默认配置已完成；DEV-07 将默认配置更新为 9 个收支分类加 1 个 BOTH 默认分类 | 锁、生命周期和持久化启动/退出仍属于后续任务 |
 | DEV-03 | 已完成 | 六实体、枚举、领域异常、名称与 UUID 唯一性、引用完整性、分类范围、批次来源和 ID 索引已实现；相关 JUnit 覆盖正常与失败路径 | 后续服务层需基于该冻结契约接入 CRUD |
 | DEV-04 | 已完成 | `JsonCodec` 严格 JSON 编解码、固定时间格式、未知/缺失字段拒绝、DTO 到领域构造与 `AppSnapshot` 引用校验已完成；`JsonFileRepository` 实现临时文件回读校验、备份更新、原子替换和显式备份恢复，故障注入覆盖提交前失败与主文件保护 | 锁、启动恢复编排和用户确认界面属于 DEV-15；本次未接 UI |
 | DEV-05 | 已完成 | `Result<T>`、`SnapshotStore`、非阻塞修改门禁、提交协调器、同步 `DataChanged` 通知和 `commitSettings` 已实现；成功提交先写盘后安装快照，revision 恰好 +1，失败保留旧快照，监听器异常不改变已成功提交 | 偏好批量/退出保存、真实启动加载与恢复编排分别属于后续服务或 DEV-15；本阶段未接 UI |
 | DEV-06 | 整改实现完成，待评审/GUI 验收 | 三项主导航和新增账单表单骨架；独立 `EntryDraft` 值对象、应用层 `EntryDraftService`/存储端口；明确保存才写唯一 `draft.json`，启动异步恢复；退出/离开提示为“是否保存草稿”且仅“保存”“不保存”，关闭弹窗取消；文件操作后台执行；提交期间禁用所有表单控件；提交成功后清理，失败时保留表单；账单已成功但清理失败时锁住重复提交并提供重试 | 真实账单提交/跨文件崩溃幂等属于 DEV-07；分类/多标签二级页和最近记录未纳入本阶段；尚待完整人工 GUI 验收和另一位成员评审 |
-| DEV-07 | 待评审（契约冻结） | 2026-11-23 已落地 `BillService`/`MetadataService`/`MetadataUsageService`、命令与引用摘要 DTO、`CommandSuccess<T>`、`EntryDraft` 新契约、中文 Collator 排序工具和结构与边界单测；`STALE_SNAPSHOT`/`SUBMISSION_CONFLICT` 错误码已声明 | 账单/元数据业务实现、实体/JSON 迁移、幂等提交、启动接线、页面接入均未完成；需 B/C 评审契约后再进入实现 |
+| DEV-07-A：账单与元数据业务/存储 | 待评审 | 已实现账单新增/编辑/删除、批量引用修改、分类/标签增改启停删、默认分类、引用摘要与停用提醒；加入 `submissionId` 幂等、`baseRevision` 冲突、实体/JSON 迁移、首次初始化与重启加载；新增业务、失败保留、重启幂等、并发创建串行化和启动保护测试 | 待非作者评审 |
 本机 JDK 21.0.12.1 / Maven 3.9.16 已于 2026-11-19 运行 `clean verify`：99 个用例全部通过；新增 DEV-05 覆盖先保存后替换、revision 恰好 +1、失败保持旧快照、异常后重新读取确认、非连续 revision 拒绝、非阻塞 BUSY、门禁内偏好重放、读取旧快照、同步通知隔离和监听器异常不误报保存失败，并增加协调器与真实 JSON 仓储的临时目录闭环。既有用例继续覆盖 JSON 往返、时间格式、未知/缺失/null 字段、引用校验、主文件/备份保存、提交前故障注入和显式恢复。已检查打包后的 --help（退出 0）及空 --data-dir（退出 2）；未启动 GUI、未验证完整业务闭环。DEV-04 曾于 18:55 被直接推送到 main，19:00 以 revert 撤销，随后经 PR #5 于 19:05 正常合并；该异常历史已如实记录，不回写共享历史。 本机受限环境默认用户临时目录不可清理，因此上述全量验证通过设置 Maven 进程及派生测试进程的 `TEMP`/`TMP` 指向仓库内 `.build-tools/surefire-temp` 完成；未修改测试源码或关闭测试。
 
 2026-11-21 DEV-06 草稿整改：新增应用层 `EntryDraft`/`EntryDraftService`；仅在用户明确选择“保存”时将唯一草稿写入 `%LOCALAPPDATA%/StarFlow/draft.json`（或 `--data-dir` 指定目录），不做自动保存，不写入账本快照。启动进入记一笔时后台恢复；有草稿/未完成输入的退出与离开提示仅“保存”“不保存”，关闭提示取消操作；保存/删除失败停留原页。提交期间禁用表单，提交失败保留内容；提交成功后清理草稿，清理失败锁定二次提交并允许重试。新增后台线程、精确提示决策、重复提交/失败保留/空草稿恢复/清理失败等自动覆盖。`clean verify`：16 个测试类、138 个用例通过，0 失败、0 错误、0 跳过；Maven 构建成功。GUI 人工验收和非作者评审仍未完成。账单落盘与草稿清理的崩溃间隙由 DEV-07 冻结并验证幂等契约。
+2026-11-28 DEV-07 成员 A 实现：新增 `DefaultBillService`、`DefaultMetadataService`、`DefaultMetadataUsageService`、`DefaultEntryService` 和启动异常边界；账单新增使用持久化 `submissionId` 幂等，编辑/删除/批量引用/元数据命令在提交门禁内校验 `baseRevision`；分类删除迁移引用、标签删除清理引用与偏好、默认分类保护、停用引用报告均已接入。`Bill` 增加唯一 `submissionId`，`Category`/`Tag` 移除 `sortOrder`，`Settings` 增加收入/支出默认分类字段，JSON 协议同步严格校验；启动只在主文件、备份、账本 tmp 和 recovery 证据均不存在时初始化；校验失败、读取状态不明或存在残留证据会停止启动。`clean verify`：26 个测试源文件、171 个用例通过，0 失败、0 错误、0 跳过；JAR/lib 打包成功，`--help` 退出 0，相对 `--data-dir` 退出 2。本阶段不包含 UI 与 GUI 验收事项。
 
 ## 14. 测试数据和验收标准
 
@@ -977,7 +978,7 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 
 ## 16. data.json 协议样例
 
-这是已确认首版字段基线对应的虚构 JSON 样例，不是真实账本。编解码器已按该字段基线实现，但样例本身不代表完整首次启动配置。timePrecision 已加入 Bill；当前无生产数据，schemaVersion 保持 1。后续实现必须严格检查精度字段及关联，不能仅依赖 JSON 可解析。
+这是已确认首版字段基线对应的虚构 JSON 样例，不是真实账本。编解码器已按该字段基线实现，并严格检查 submissionId、默认分类字段及关联。当前无生产数据，schemaVersion 保持 1；旧开发期 sortOrder 协议不兼容。
 
 ```json
 {
@@ -986,6 +987,7 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
   "bills": [
     {
       "id": "44444444-4444-4444-8444-444444444444",
+      "submissionId": "99999999-9999-4999-8999-999999999991",
       "amountCent": 2850,
       "type": "EXPENSE",
       "occurredAt": "2026-11-15T12:10:00",
@@ -1003,6 +1005,7 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
     },
     {
       "id": "55555555-5555-4555-8555-555555555555",
+      "submissionId": "99999999-9999-4999-8999-999999999992",
       "amountCent": 1200,
       "type": "EXPENSE",
       "occurredAt": "2026-11-16T08:20:00",
@@ -1028,7 +1031,17 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
       "colorHex": "#B97559",
       "enabled": true,
       "builtIn": false,
-      "sortOrder": 0,
+      "createdAt": "2026-11-14T09:00:00",
+      "updatedAt": "2026-11-14T09:00:00"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111113",
+      "name": "默认分类",
+      "scope": "BOTH",
+      "iconKey": "inbox",
+      "colorHex": "#777777",
+      "enabled": true,
+      "builtIn": true,
       "createdAt": "2026-11-14T09:00:00",
       "updatedAt": "2026-11-14T09:00:00"
     }
@@ -1039,7 +1052,6 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
       "name": "校园生活",
       "colorHex": "#65846A",
       "enabled": true,
-      "sortOrder": 0,
       "createdAt": "2026-11-14T09:00:00",
       "updatedAt": "2026-11-14T09:00:00"
     }
@@ -1064,24 +1076,26 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
     "lastSelectedDate": "2026-11-16",
     "lastCalendarMetric": "EXPENSE",
     "lastCategoryId": null,
-    "lastTagIds": []
+    "lastTagIds": [],
+    "defaultIncomeCategoryId": "11111111-1111-4111-8111-111111111113",
+    "defaultExpenseCategoryId": "11111111-1111-4111-8111-111111111113"
   }
 }
 ```
 
-该样例仅包含支出分类以简化关联展示，不是完整的首次启动配置。完整初始化按第 10 节提供收入/支出分类。
+该样例包含一个支出分类和一个 BOTH 默认分类，用于展示合法默认引用，不是完整首次启动配置。完整初始化按第 10 节提供收入/支出分类。
 
 ## 17. 当前进度与后续更新
 
 ### 17.1 真实状态
 
 - 已确认：JDK 21、Swing/AWT、Windows、StarFlow、com.starflow、Maven/Wrapper、Jackson/CSV/JUnit，以及第 2.2 节业务规则。
-- 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、可注入 Clock、默认 9 类配置、六实体与引用校验、AppSnapshot ID 索引、严格 JSON 编解码与文件仓储及对应 JUnit 测试。
+- 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、可注入 Clock、9 个收支分类加 1 个 BOTH 默认分类、六实体与引用校验、AppSnapshot ID/submissionId 索引、严格 JSON 编解码与文件仓储及对应 JUnit 测试。
 - 待明确：具体成员认领、线框图中未定义的交互细节、导入格式及特殊交易语义；AI/Excel/第三方主题后续单独安排。
 - 已提供：第一版线框图 SVG 源文件和 PNG 预览。
 - 待提供：网页原型、脱敏微信/支付宝导出样本。
-- 待实现：DEV-07 账单/元数据业务与启动接线、单实例锁与完整恢复编排、其余正式页面、统计与导入、带运行时的 Windows 打包；DEV-04 的编解码与文件仓储、DEV-05 的提交协调器已完成，但尚未接入新增账单等业务 UI。
-- 进度说明：环境与业务规则确认已完成；DEV-02 默认配置/Clock、DEV-03 实体/校验、DEV-04 JSON 编解码/文件仓储、DEV-05 提交协调器已完成。DEV-06 独立草稿生命周期整改已实现，等待人工 GUI 验收和非作者评审。DEV-07 契约冻结待评审：账单/元数据/引用摘要接口、命令 DTO、`CommandSuccess<T>`、`EntryDraft` 新形状、中文排序工具和 `STALE_SNAPSHOT`/`SUBMISSION_CONFLICT` 已落文件；实体与 JSON 迁移、幂等提交、业务实现、启动接线和页面接入均未完成。不能将接口和结构测试通过当作完整账单业务闭环完成。
+- 待实现：DEV-07-A 非作者评审。
+- 进度说明：环境与业务规则确认已完成；DEV-02 默认配置/Clock、DEV-03 实体/校验、DEV-04 JSON 编解码/文件仓储、DEV-05 提交协调器已完成。DEV-06 独立草稿生命周期整改已实现，等待人工 GUI 验收和非作者评审。DEV-07-A 已完成账单/元数据业务、实体与 JSON 迁移、`submissionId` 幂等、`baseRevision` 冲突、引用迁移/清理和最小启动接线。
 
 本仓库未提供旧文档所称的整理前备份或报告目录，因此不保留失效链接。原开发文档迁移到 docs/development.md；Git 暂存区由用户管理，不自动暂存、提交或清除原有变更。实际开发以决策记录中的已确认项及后续冻结基线为准。
 

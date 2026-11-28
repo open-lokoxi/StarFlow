@@ -21,6 +21,7 @@ import static com.starflow.domain.validation.DomainChecks.requireNonNull;
 
 public record Bill(
         UUID id,
+        UUID submissionId,
         long amountCent,
         BillType type,
         LocalDateTime occurredAt,
@@ -40,6 +41,7 @@ public record Bill(
 
     public Bill {
         requireNonNull(id, "id");
+        requireNonNull(submissionId, "submissionId");
         DomainChecks.requireAmountCent(amountCent);
         requireNonNull(type, "type");
         requireNonNull(occurredAt, "occurredAt");
@@ -68,7 +70,7 @@ public record Bill(
     }
 
     public Bill withUpdatedAt(LocalDateTime nextUpdatedAt) {
-        return new Bill(id, amountCent, type, occurredAt, timePrecision, merchantOrPurpose,
+        return new Bill(id, submissionId, amountCent, type, occurredAt, timePrecision, merchantOrPurpose,
                 categoryId, tagIds, paymentMethod, note, source, importBatchId, dedupKey,
                 createdAt, nextUpdatedAt);
     }

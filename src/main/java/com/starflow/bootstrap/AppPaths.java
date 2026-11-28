@@ -56,4 +56,16 @@ public record AppPaths(Path dataDirectory) {
     public Path draftFile() {
         return dataDirectory.resolve("draft.json");
     }
+
+    public Path mainTempFile() {
+        return dataDirectory.resolve("data.json.tmp");
+    }
+
+    public Path backupTempFile() {
+        return dataDirectory.resolve("data.json.bak.tmp");
+    }
+
+    public Path recoveryDirectory() {
+        return dataDirectory.resolve("recovery");
+    }
 }

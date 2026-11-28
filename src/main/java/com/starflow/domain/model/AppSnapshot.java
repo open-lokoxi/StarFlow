@@ -36,6 +36,7 @@ public final class AppSnapshot {
         this.importBatchesById = indexById(data.importBatches(), "importBatches");
         validateUniqueAllIds();
         validateBills(clock);
+        validateDefaultCategories();
 
     }
 
@@ -89,6 +90,7 @@ public final class AppSnapshot {
     private void validateUniqueAllIds() {
         Set<UUID> all = new HashSet<>();
         collectIds(data.bills().stream().map(Bill::id).toList(), "bills", all);
+        collectUnique(data.bills().stream().map(Bill::submissionId).toList(), "bills.submissionId");
         collectIds(data.categories().stream().map(Category::id).toList(), "categories", all);
         collectIds(data.tags().stream().map(Tag::id).toList(), "tags", all);
         collectIds(data.importBatches().stream().map(ImportBatch::id).toList(), "importBatches", all);
@@ -120,6 +122,29 @@ public final class AppSnapshot {
         }
     }
 
+    private static void collectUnique(List<UUID> ids, String field) {
+        Set<UUID> seen = new HashSet<>();
+        for (UUID id : ids) {
+            if (!seen.add(id)) {
+                throw new DomainValidationException(field, field + " duplicate ID: " + id);
+            }
+        }
+    }
+
+    private void validateDefaultCategories() {
+        Settings settings = data.settings();
+        Category income = categoriesById.get(settings.defaultIncomeCategoryId());
+        if (income == null || !income.enabled()
+                || !income.scope().supports(com.starflow.domain.enums.BillType.INCOME)) {
+            fail("settings.defaultIncomeCategoryId", "default income category is invalid");
+        }
+        Category expense = categoriesById.get(settings.defaultExpenseCategoryId());
+        if (expense == null || !expense.enabled()
+                || !expense.scope().supports(com.starflow.domain.enums.BillType.EXPENSE)) {
+            fail("settings.defaultExpenseCategoryId", "default expense category is invalid");
+        }
+    }
+
     /**
      * 返回清理失效偏好后的数据；调用方需把返回值作为新的候选快照保存。
      */
@@ -137,7 +162,8 @@ public final class AppSnapshot {
             return new AppData(data.schemaVersion(), data.savedAt(), data.bills(), data.categories(),
                     data.tags(), data.importBatches(),
                     new Settings(settings.lastViewMode(), settings.lastSelectedDate(),
-                            settings.lastCalendarMetric(), categoryId, tagIds));
+                            settings.lastCalendarMetric(), categoryId, tagIds,
+                            settings.defaultIncomeCategoryId(), settings.defaultExpenseCategoryId()));
         }
         return data;
     }

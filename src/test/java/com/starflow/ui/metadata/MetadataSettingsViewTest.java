@@ -53,8 +53,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MetadataSettingsViewTest {
     @Test
     void sortsCategoriesAndTagsByDisplayNameNotSortOrder() {
+        Category defaultCategory = DomainFixtures.defaultCategory();
         List<Category> categories = List.of(
-                category("C分类", 0), category("A分类", 9), category("B分类", 4));
+                category("C分类", 0), category("A分类", 9), category("B分类", 4),
+                defaultCategory);
         List<Tag> tags = List.of(tag("C标签", 0), tag("A标签", 9), tag("B标签", 4));
         AppSnapshot snapshot = new AppSnapshot(2, new AppData(
                 AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(), categories,
@@ -79,18 +81,18 @@ class MetadataSettingsViewTest {
     }
 
     @Test
-    void resolvesSeparateDefaultIncomeAndExpenseCategoriesFromUsage() {
+    void resolvesSeparateDefaultIncomeAndExpenseCategoriesFromSettings() {
         Category expenseDefault = category("Z支出默认", 0);
         Category incomeDefault = new Category(UUID.randomUUID(), "Z收入默认",
-                CategoryScope.INCOME, "wallet", "#4D8061", true, false, 1,
+                CategoryScope.INCOME, "wallet", "#4D8061", true, false,
                 DomainFixtures.NOW, DomainFixtures.NOW);
-        MetadataUsageService usage = new FixedUsageService(expenseDefault.id(), incomeDefault.id());
         AppSnapshot snapshot = new AppSnapshot(2, new AppData(
                 AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
                 List.of(expenseDefault, incomeDefault), List.of(), List.of(),
-                DomainFixtures.settings()), DomainFixtures.CLOCK);
+                settingsWithDefaults(incomeDefault.id(), expenseDefault.id())),
+                DomainFixtures.CLOCK);
         MetadataSettingsView view = onEdt(() -> new MetadataSettingsView(
-                () -> snapshot, null, usage, () -> { }));
+                () -> snapshot, null, null, () -> { }));
 
         assertEquals(expenseDefault.id(), onEdt(
                 () -> view.defaultCategoryIdForTest(BillType.EXPENSE)));
@@ -107,11 +109,14 @@ class MetadataSettingsViewTest {
         Category alphabeticalFirst = category("A备用", 0);
         Category expenseDefault = category("Z支出默认", 1);
         Category deleted = category("要删除", 2);
+        Category incomeDefault = DomainFixtures.incomeCategory();
         MetadataUsageService usage = new FixedUsageService(expenseDefault.id(), null);
         AppSnapshot snapshot = new AppSnapshot(2, new AppData(
                 AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
-                List.of(alphabeticalFirst, expenseDefault, deleted), List.of(), List.of(),
-                DomainFixtures.settings()), DomainFixtures.CLOCK);
+                List.of(alphabeticalFirst, expenseDefault, deleted, incomeDefault),
+                List.of(), List.of(),
+                settingsWithDefaults(incomeDefault.id(), expenseDefault.id())),
+                DomainFixtures.CLOCK);
         MetadataSettingsView view = onEdt(() -> new MetadataSettingsView(
                 () -> snapshot, null, usage, () -> { }));
 
@@ -127,11 +132,13 @@ class MetadataSettingsViewTest {
     void blocksDisablingAKnownDefaultCategoryBeforeCallingTheService() {
         Category defaultExpense = category("A支出默认", 0);
         Category other = category("B其他支出", 1);
+        Category defaultIncome = DomainFixtures.incomeCategory();
         MetadataUsageService usage = new FixedUsageService(defaultExpense.id(), null);
         AppSnapshot snapshot = new AppSnapshot(2, new AppData(
                 AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
-                List.of(defaultExpense, other), List.of(), List.of(),
-                DomainFixtures.settings()), DomainFixtures.CLOCK);
+                List.of(defaultExpense, other, defaultIncome), List.of(), List.of(),
+                settingsWithDefaults(defaultIncome.id(), defaultExpense.id())),
+                DomainFixtures.CLOCK);
         MetadataSettingsView view = onEdt(() -> new MetadataSettingsView(
                 () -> snapshot, null, usage, () -> { }));
 
@@ -162,7 +169,8 @@ class MetadataSettingsViewTest {
         Category category = DomainFixtures.category();
         AppSnapshot snapshot = new AppSnapshot(2, new AppData(
                 AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
-                List.of(category), List.of(), List.of(), DomainFixtures.settings()),
+                List.of(category, DomainFixtures.defaultCategory()), List.of(), List.of(),
+                DomainFixtures.settings()),
                 DomainFixtures.CLOCK);
         MetadataSettingsView view = onEdt(() -> new MetadataSettingsView(
                 () -> snapshot, null, null, () -> { }));
@@ -194,7 +202,8 @@ class MetadataSettingsViewTest {
     void blankCategoryNameStaysOnPageWithValidationFeedback() {
         AppSnapshot snapshot = new AppSnapshot(2, new AppData(
                 AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
-                List.of(DomainFixtures.category()), List.of(), List.of(),
+                List.of(DomainFixtures.category(), DomainFixtures.defaultCategory()),
+                List.of(), List.of(),
                 DomainFixtures.settings()), DomainFixtures.CLOCK);
         RecordingMetadataService service = new RecordingMetadataService();
         MetadataSettingsView view = onEdt(() -> new MetadataSettingsView(
@@ -220,7 +229,8 @@ class MetadataSettingsViewTest {
     void blankTagNameStaysOnPageWithValidationFeedback() {
         AppSnapshot snapshot = new AppSnapshot(2, new AppData(
                 AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
-                List.of(DomainFixtures.category()), List.of(), List.of(),
+                List.of(DomainFixtures.category(), DomainFixtures.defaultCategory()),
+                List.of(), List.of(),
                 DomainFixtures.settings()), DomainFixtures.CLOCK);
         RecordingMetadataService service = new RecordingMetadataService();
         MetadataSettingsView view = onEdt(() -> new MetadataSettingsView(
@@ -244,13 +254,20 @@ class MetadataSettingsViewTest {
 
     private static Category category(String name, int sortOrder) {
         return new Category(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)), name,
-                CategoryScope.EXPENSE, "icon", "#777777", true, false, sortOrder,
+                CategoryScope.EXPENSE, "icon", "#777777", true, false,
                 DomainFixtures.NOW, DomainFixtures.NOW);
     }
 
     private static Tag tag(String name, int sortOrder) {
         return new Tag(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)), name,
-                "#65846A", true, sortOrder, DomainFixtures.NOW, DomainFixtures.NOW);
+                "#65846A", true, DomainFixtures.NOW, DomainFixtures.NOW);
+    }
+
+    private static Settings settingsWithDefaults(UUID incomeDefaultId, UUID expenseDefaultId) {
+        Settings defaults = DomainFixtures.settings();
+        return new Settings(defaults.lastViewMode(), defaults.lastSelectedDate(),
+                defaults.lastCalendarMetric(), defaults.lastCategoryId(), defaults.lastTagIds(),
+                incomeDefaultId, expenseDefaultId);
     }
 
     private static AbstractButton button(Container container, String text) {

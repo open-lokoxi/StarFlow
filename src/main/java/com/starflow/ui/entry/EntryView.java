@@ -805,7 +805,9 @@ public final class EntryView extends JPanel {
         if (snapshot == null) {
             return null;
         }
-        UUID fromSettings = snapshot.data().settings().lastCategoryId();
+        UUID fromSettings = currentType() == BillType.INCOME
+                ? snapshot.data().settings().defaultIncomeCategoryId()
+                : snapshot.data().settings().defaultExpenseCategoryId();
         Category category = fromSettings == null ? null : snapshot.categoriesById().get(fromSettings);
         if (category != null && category.enabled() && category.scope().supports(currentType())) {
             return category.id();

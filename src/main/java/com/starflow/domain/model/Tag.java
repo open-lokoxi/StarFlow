@@ -13,7 +13,6 @@ public record Tag(
         String name,
         String colorHex,
         boolean enabled,
-        int sortOrder,
         LocalDateTime createdAt,
         LocalDateTime updatedAt) {
 
@@ -21,7 +20,6 @@ public record Tag(
         requireNonNull(id, "id");
         name = DomainChecks.requireText(name, "name", 30);
         colorHex = DomainChecks.requireColorHex(colorHex, "colorHex");
-        DomainChecks.requireNonNegative(sortOrder, "sortOrder");
         requireNonNull(createdAt, "createdAt");
         requireNonNull(updatedAt, "updatedAt");
         if (updatedAt.isBefore(createdAt)) {

@@ -1,6 +1,6 @@
 # 决策记录
 
-更新：2026-11-23。用户已确认 JDK 21、Maven + Wrapper、Jackson、Apache Commons CSV、JUnit，并完成 DEV-07 契约决策。确认规则不等于相应功能已经实现。
+更新：2026-11-28。用户已确认 JDK 21、Maven + Wrapper、Jackson、Apache Commons CSV、JUnit，并完成 DEV-07 契约决策。确认规则不等于相应功能已经实现。
 
 ## 已确认事项
 
@@ -47,19 +47,19 @@ Maven 分发包通过官方 Maven Central 获取，下载后核对 SHA-512，并
 
 2026-11-19 DEV-05 补充：应用层采用 sealed `Result<T>`（Success/Failure）表达业务结果，Failure 保留错误码、字段错误、可选行列定位和技术原因。`SnapshotStore` 持有当前已提交快照，读取不经过写门禁；`CommitCoordinator` 在非阻塞单事务门禁内执行“基于最新快照构建候选 → 完整校验 → 保存 → 安装快照 → revision + 1 → 同步通知”。重复提交返回 BUSY，不排队等待；保存失败时旧快照引用、数据和 revision 不变。`commitSettings(UnaryOperator<Settings>)` 在门禁内基于最新快照重放偏好变更，避免旧偏好覆盖较新的账单提交。监听器失败随成功结果返回，不把已写盘提交误报为失败。
 
-2026-11-23 DEV-07 契约冻结（待评审）：账单新增使用稳定 `submissionId` 做幂等；相同 ID 且业务输入相同返回已有账单视为成功，内容不同返回 `SUBMISSION_CONFLICT`。编辑/删除/元数据和批量引用修改携带 `baseRevision`，快照变化返回 `STALE_SNAPSHOT`。`CreateBillCommand`/`UpdateBillCommand` 金额使用 long 分，时间使用 LocalDate + 可选 LocalTime + TimePrecision。`CommandSuccess<T>` 携带 value、revision、committed 和通知失败 warnings；监听器失败不改变已提交事实。
+2026-11-23 DEV-07 契约冻结，2026-11-28 完成成员 A 实现：账单新增使用稳定 `submissionId` 做幂等；相同 ID 且业务输入相同返回已有账单视为成功，内容不同返回 `SUBMISSION_CONFLICT`。编辑/删除/元数据和批量引用修改携带 `baseRevision`，快照变化返回 `STALE_SNAPSHOT`。`CreateBillCommand`/`UpdateBillCommand` 金额使用 long 分，时间使用 LocalDate + 可选 LocalTime + TimePrecision。`CommandSuccess<T>` 携带 value、revision、committed 和通知失败 warnings；监听器失败不改变已提交事实。
 
-2026-11-23 DEV-07 契约边界补充：只有新增使用 `draft.json`，编辑不使用草稿；编辑离开只提示放弃修改/取消。分类和标签移除 sortOrder，统一按 Locale.CHINA Collator 名称排序，名称相同按 UUID 稳定排序。所有账单必填唯一 submissionId；schemaVersion 保持 1，当前不计真实生产数据兼容，实体/JSON 迁移在契约评审通过后的实现提交完成。`MetadataUsageService` 提供分类/标签引用摘要和停用引用报告；清理批量最多 500 笔，每条带必填 categoryId 与完整 tagIds，整批一次提交。
+2026-11-23 DEV-07 契约边界补充：只有新增使用 `draft.json`，编辑不使用草稿；编辑离开只提示放弃修改/取消。分类和标签移除 sortOrder，统一按 Locale.CHINA Collator 名称排序，名称相同按 UUID 稳定排序。所有账单必填唯一 submissionId；schemaVersion 保持 1，当前不计真实生产数据兼容，但实体与 JSON 已移除 sortOrder、加入 submissionId 和默认分类字段，旧开发期文件不兼容。`MetadataUsageService` 提供分类/标签引用摘要和停用引用报告；清理批量最多 500 笔，每条带必填 categoryId 与完整 tagIds，整批一次提交。
 
 2026-11-19 A 阶段补充：DEV-02 的默认配置、Clock 注入和内存装配已完成；DEV-03 的六实体、枚举、领域校验、UUID 索引与引用完整性已冻结。默认分类只在首次初始化工厂中创建，不生成模拟账单。实体使用 `DomainValidationException` 表示字段或领域约束失败，应用层后续统一转换为 `Result`。
 
 - 已建立 Maven 工程、官方 Wrapper、固定依赖和插件、JDK 21 / Maven 版本检查。
-- 已有 Swing 三项主导航、记一笔表单与主题入口；表单通过可替换 EntryService 和应用层 EntryDraftService 接口，不表示真实账单业务已接通。
-- AppPaths 已实现默认与显式路径解析、规范化和非法参数检查。账本尚未加载/保存，草稿服务会在用户明确操作时读写唯一 `draft.json`；单实例锁尚未接入。
+- 已有 Swing 三项主导航、记一笔表单、主题入口和应用层 `DefaultEntryService`；本阶段只记录该服务到 `BillService` 的应用层连接。
+- AppPaths 已实现默认与显式路径解析、规范化和非法参数检查。启动会加载有效 `data.json`，仅在主文件、备份、账本 tmp 和 recovery 证据均不存在时首次初始化并立即保存；损坏、读取状态不明或残留证据会阻止启动。草稿服务仍独立读写唯一 `draft.json`。
 - Money 已实现人民币转分和固定两位格式化；TimePrecision 已声明 DATE/SECOND。
-- JUnit 覆盖路径、金额、完整实体校验、账本 JSON 与独立草稿生命周期；测试通过不代表真实账单 CRUD、导入或 GUI 人工验收完成。
-- 六实体、Result、快照提交协调器、账本仓储端口及 JSON 实现已存在；账单/元数据/导入业务服务、真实账本启动恢复编排仍待开发，不生成返回假成功的业务实现。
-- 记一笔草稿由独立 `EntryDraft` 值对象、应用层 `EntryDraftService` 和 `EntryDraftStore` 管理；Swing 页面不直接访问文件实现。草稿文件读写在后台执行，操作结束后回到 EDT 更新页面。退出/离开提示为“是否保存草稿”，仅有“保存”“不保存”两个选项；关窗取消对话框等同取消退出。账单提交与单独草稿文件清理不是跨文件原子事务，DEV-07 必须处理提交成功与草稿删除之间异常退出后的幂等风险。
+- JUnit 覆盖路径、金额、完整实体校验、账本 JSON、独立草稿生命周期，以及 DEV-07 新增/幂等/冲突/删除/引用迁移/标签清理/停用提醒/重启加载/损坏保护。
+- 六实体、Result、快照提交协调器、账本仓储端口及 JSON 实现已存在；DEV-07-A 的账单/元数据/引用摘要服务、幂等提交和最小启动加载已实现。
+- 记一笔草稿由独立 `EntryDraft` 值对象、应用层 `EntryDraftService` 和 `EntryDraftStore` 管理；Swing 页面不直接访问文件实现。草稿文件读写在后台执行，操作结束后回到 EDT 更新页面。退出/离开提示为“是否保存草稿”，仅有“保存”“不保存”两个选项；关窗取消对话框等同取消退出。账单提交与单独草稿文件清理不是跨文件原子事务；DEV-07 已用持久化 submissionId 处理提交成功与草稿删除之间异常退出后的幂等风险。
 - 构建产物为主 JAR + lib 目录，目标机仍需 Java 21；不是带运行时的 Windows 安装包。
 
 ## 工程边界

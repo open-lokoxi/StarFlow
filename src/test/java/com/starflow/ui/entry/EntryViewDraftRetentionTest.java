@@ -605,13 +605,18 @@ class EntryViewDraftRetentionTest {
                 ? new Category(EXPENSE_CATEGORY.id(), EXPENSE_CATEGORY.name(),
                         EXPENSE_CATEGORY.scope(), EXPENSE_CATEGORY.iconKey(),
                         EXPENSE_CATEGORY.colorHex(), false, false,
-                        EXPENSE_CATEGORY.sortOrder(), EXPENSE_CATEGORY.createdAt(),
+                        EXPENSE_CATEGORY.createdAt(),
                         EXPENSE_CATEGORY.updatedAt())
                 : EXPENSE_CATEGORY;
+        Category fallback = DomainFixtures.defaultCategory();
         Settings settings = new Settings(ViewMode.MONTH, DomainFixtures.NOW.toLocalDate(),
-                CalendarMetric.EXPENSE, EXPENSE_CATEGORY.id(), List.of(TAG.id()));
+                CalendarMetric.EXPENSE, EXPENSE_CATEGORY.id(), List.of(TAG.id()),
+                INCOME_CATEGORY.id(), disableExpenseCategory ? fallback.id() : EXPENSE_CATEGORY.id());
         AppData data = new AppData(AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
-                List.of(expense, INCOME_CATEGORY), List.of(TAG), List.of(), settings);
+                disableExpenseCategory
+                        ? List.of(expense, INCOME_CATEGORY, fallback)
+                        : List.of(expense, INCOME_CATEGORY),
+                List.of(TAG), List.of(), settings);
         return new AppSnapshot(revision, data, FIXED_CLOCK);
     }
 
@@ -619,11 +624,12 @@ class EntryViewDraftRetentionTest {
         List<Tag> tags = new ArrayList<>();
         for (int index = 0; index < count; index++) {
             tags.add(new Tag(UUID.nameUUIDFromBytes(("tag-" + index).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
-                    "标签" + (index + 1), "#65846A", true, index,
+                    "标签" + (index + 1), "#65846A", true,
                     DomainFixtures.NOW, DomainFixtures.NOW));
         }
         Settings settings = new Settings(ViewMode.MONTH, DomainFixtures.NOW.toLocalDate(),
-                CalendarMetric.EXPENSE, EXPENSE_CATEGORY.id(), List.of());
+                CalendarMetric.EXPENSE, EXPENSE_CATEGORY.id(), List.of(),
+                INCOME_CATEGORY.id(), EXPENSE_CATEGORY.id());
         AppData data = new AppData(AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
                 List.of(EXPENSE_CATEGORY, INCOME_CATEGORY), tags, List.of(), settings);
         return new AppSnapshot(5, data, FIXED_CLOCK);
@@ -631,7 +637,8 @@ class EntryViewDraftRetentionTest {
 
     private static AppSnapshot snapshotWithoutTags(long revision) {
         Settings settings = new Settings(ViewMode.MONTH, DomainFixtures.NOW.toLocalDate(),
-                CalendarMetric.EXPENSE, EXPENSE_CATEGORY.id(), List.of());
+                CalendarMetric.EXPENSE, EXPENSE_CATEGORY.id(), List.of(),
+                INCOME_CATEGORY.id(), EXPENSE_CATEGORY.id());
         AppData data = new AppData(AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
                 List.of(EXPENSE_CATEGORY, INCOME_CATEGORY), List.of(), List.of(), settings);
         return new AppSnapshot(revision, data, FIXED_CLOCK);

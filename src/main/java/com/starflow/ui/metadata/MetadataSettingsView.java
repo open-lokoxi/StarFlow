@@ -712,27 +712,12 @@ public final class MetadataSettingsView extends JPanel {
     }
 
     private UUID defaultCategoryId(AppSnapshot snapshot, BillType type) {
-        if (snapshot == null || usageService == null) {
+        if (snapshot == null) {
             return null;
         }
-        for (Category category : snapshot.data().categories()) {
-            CategoryUsage usage;
-            try {
-                usage = usageService.categoryUsage(category.id());
-            } catch (RuntimeException exception) {
-                continue;
-            }
-            if (usage == null) {
-                continue;
-            }
-            boolean referenced = type == BillType.INCOME
-                    ? usage.referencedAsDefaultIncome()
-                    : usage.referencedAsDefaultExpense();
-            if (referenced) {
-                return category.id();
-            }
-        }
-        return null;
+        return type == BillType.INCOME
+                ? snapshot.data().settings().defaultIncomeCategoryId()
+                : snapshot.data().settings().defaultExpenseCategoryId();
     }
 
     private boolean isDefaultCategory(UUID categoryId, AppSnapshot snapshot) {

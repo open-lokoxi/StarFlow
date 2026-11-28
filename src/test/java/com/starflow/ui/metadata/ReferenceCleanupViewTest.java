@@ -46,7 +46,7 @@ class ReferenceCleanupViewTest {
     void singleSelectionBuildsOneReferenceEntryAndStaleSnapshotIsNotReplayed() throws Exception {
         UUID disabledTagId = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
         UUID billId = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
-        Tag disabledTag = new Tag(disabledTagId, "已停用标签", "#65846A", false, 0,
+        Tag disabledTag = new Tag(disabledTagId, "已停用标签", "#65846A", false,
                 DomainFixtures.NOW, DomainFixtures.NOW);
         ReferenceBillView bill = new ReferenceBillView(billId,
                 LocalDateTime.of(2026, 11, 18, 12, 10), BillType.EXPENSE, 1230,
@@ -55,7 +55,8 @@ class ReferenceCleanupViewTest {
         DisabledReferenceReport report = new DisabledReferenceReport(
                 List.of(bill), Set.of(), Set.of(disabledTagId));
         AppData data = new AppData(AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
-                List.of(DomainFixtures.category()), List.of(disabledTag), List.of(),
+                List.of(DomainFixtures.category(), DomainFixtures.defaultCategory()),
+                List.of(disabledTag), List.of(),
                 DomainFixtures.settings());
         AppSnapshot snapshot = new AppSnapshot(8, data, DomainFixtures.CLOCK);
         RecordingBillService billService = new RecordingBillService();
@@ -145,7 +146,7 @@ class ReferenceCleanupViewTest {
     private static CleanupFixture fixture() {
         UUID disabledTagId = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
         UUID billId = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
-        Tag disabledTag = new Tag(disabledTagId, "已停用标签", "#65846A", false, 0,
+        Tag disabledTag = new Tag(disabledTagId, "已停用标签", "#65846A", false,
                 DomainFixtures.NOW, DomainFixtures.NOW);
         ReferenceBillView bill = new ReferenceBillView(billId,
                 LocalDateTime.of(2026, 11, 18, 12, 10), BillType.EXPENSE, 1230,
@@ -154,7 +155,8 @@ class ReferenceCleanupViewTest {
         DisabledReferenceReport report = new DisabledReferenceReport(
                 List.of(bill), Set.of(), Set.of(disabledTagId));
         AppData data = new AppData(AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
-                List.of(DomainFixtures.category()), List.of(disabledTag), List.of(),
+                List.of(DomainFixtures.category(), DomainFixtures.defaultCategory()),
+                List.of(disabledTag), List.of(),
                 DomainFixtures.settings());
         return new CleanupFixture(report, new AppSnapshot(8, data, DomainFixtures.CLOCK));
     }

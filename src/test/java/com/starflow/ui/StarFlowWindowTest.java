@@ -20,11 +20,18 @@ import org.junit.jupiter.api.Test;
 
 import com.starflow.bootstrap.AppContext;
 import com.starflow.bootstrap.AppPaths;
+import com.starflow.application.bill.DefaultBillService;
 import com.starflow.application.bill.BillService;
 import com.starflow.application.bill.CreateBillCommand;
 import com.starflow.application.bill.DeleteBillCommand;
 import com.starflow.application.bill.UpdateBillCommand;
 import com.starflow.application.bill.UpdateBillReferencesCommand;
+import com.starflow.application.commit.CommitCoordinator;
+import com.starflow.application.commit.SnapshotStore;
+import com.starflow.application.entry.DefaultEntryService;
+import com.starflow.application.metadata.DefaultMetadataService;
+import com.starflow.application.metadata.DefaultMetadataUsageService;
+import com.starflow.application.persistence.DataRepository;
 import com.starflow.application.result.CommandSuccess;
 import com.starflow.application.result.ErrorCode;
 import com.starflow.application.result.Result;
@@ -48,9 +55,10 @@ class StarFlowWindowTest {
         AppSnapshot snapshot = new AppSnapshot(1, data, DomainFixtures.CLOCK);
         Path dataDirectory = Path.of(System.getProperty("java.io.tmpdir"),
                 "starflow-window-close-test").toAbsolutePath();
+        AppPaths paths = new AppPaths(dataDirectory);
         BlockingBillService billService = new BlockingBillService();
-        StarFlowWindow window = onEdt(() -> new StarFlowWindow(new AppPaths(dataDirectory),
-                new AppContext(snapshot, DomainFixtures.CLOCK), null, null, null, null, billService,
+        StarFlowWindow window = onEdt(() -> new StarFlowWindow(paths,
+                appContext(paths, snapshot), null, null, null, null, billService,
                 () -> 0, () -> 0));
         try {
             onEdt(() -> {
@@ -84,8 +92,9 @@ class StarFlowWindowTest {
         AppSnapshot snapshot = new AppSnapshot(1, data, DomainFixtures.CLOCK);
         Path dataDirectory = Path.of(System.getProperty("java.io.tmpdir"), "starflow-window-test")
                 .toAbsolutePath();
-        StarFlowWindow window = onEdt(() -> new StarFlowWindow(new AppPaths(dataDirectory),
-                new AppContext(snapshot, DomainFixtures.CLOCK), null, null, null, null, null,
+        AppPaths paths = new AppPaths(dataDirectory);
+        StarFlowWindow window = onEdt(() -> new StarFlowWindow(paths,
+                appContext(paths, snapshot), null, null, null, null, null,
                 () -> 0, () -> 0));
         try {
             onEdt(() -> {
@@ -177,6 +186,42 @@ class StarFlowWindowTest {
             Thread.onSpinWait();
         }
         throw new AssertionError("Timed out waiting for condition");
+    }
+
+    private static AppContext appContext(AppPaths paths, AppSnapshot snapshot) {
+        SnapshotStore store = new SnapshotStore(snapshot);
+        DataRepository repository = new MemoryRepository(snapshot.data());
+        CommitCoordinator coordinator = new CommitCoordinator(
+                store, repository, DomainFixtures.CLOCK, List.of());
+        DefaultBillService billService = new DefaultBillService(
+                store, coordinator, DomainFixtures.CLOCK);
+        return new AppContext(snapshot, DomainFixtures.CLOCK, paths, store, coordinator,
+                billService, new DefaultMetadataService(coordinator, DomainFixtures.CLOCK),
+                new DefaultMetadataUsageService(store), new DefaultEntryService(billService));
+    }
+
+    private static final class MemoryRepository implements DataRepository {
+        private AppData data;
+
+        private MemoryRepository(AppData data) {
+            this.data = data;
+        }
+
+        @Override
+        public LoadResult load() {
+            return new LoadResult(data, LoadResult.Source.MAIN);
+        }
+
+        @Override
+        public SaveResult saveSnapshot(AppData candidate) {
+            data = candidate;
+            return SaveResult.success();
+        }
+
+        @Override
+        public LoadResult recoverBackup() {
+            throw new UnsupportedOperationException();
+        }
     }
 
     private static final class BlockingBillService implements BillService {

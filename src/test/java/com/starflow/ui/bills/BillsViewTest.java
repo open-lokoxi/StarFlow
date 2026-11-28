@@ -155,7 +155,7 @@ class BillsViewTest {
 
     private static Tag tag(String name) {
         return new Tag(UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
-                name, "#65846A", true, 0, DomainFixtures.NOW, DomainFixtures.NOW);
+                name, "#65846A", true, DomainFixtures.NOW, DomainFixtures.NOW);
     }
 
     private static JTable table(Container container) {

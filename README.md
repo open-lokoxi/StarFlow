@@ -6,14 +6,15 @@
 
 - Maven 单工程、官方 Maven Wrapper、JDK 21 编译约束和固定版本依赖。
 - EDT 启动入口、记一笔/账单详细/导入账单三项导航和 AI 区域占位，集中主题入口。
-- 默认数据目录与 `--data-dir` 参数解析；启动尚未加载真实账本，记账草稿使用独立文件。
+- 默认数据目录与 `--data-dir` 参数解析；启动加载或首次初始化 `data.json`，记账草稿使用独立文件。
 - 人民币金额精确转换/格式化、`TimePrecision` 枚举和 JUnit 边界测试。
 - 六实体与引用校验、严格 JSON 编解码、原子文件保存与备份恢复。
 - DEV-05 的应用层 `Result<T>`、当前快照存储、非阻塞提交门禁、提交协调器、同步变更通知及偏好重放入口。
 - DEV-06 记账草稿：最多一份，明确选择“保存”时写入 `draft.json`，不自动保存、不进入账本；启动后进入记一笔时恢复，离开/退出时按“保存 / 不保存”处理。
+- DEV-07 成员 A 业务/存储：账单新增/编辑/删除、分类/标签增改启停删、默认分类、引用迁移/清理、`submissionId` 幂等、`baseRevision` 冲突、启动加载和应用服务装配。
 - 开发规格、已确认决策、推荐分工和参考资料入口。
 
-当前已完成数据与存储底座及 DEV-06 草稿生命周期，但仍不是记账 MVP。真实账单 CRUD、账本启动加载/恢复装配、正式账单页面、统计与导入尚未实现；草稿不代表账单，也不会冒充真实交易。退出/导航与草稿状态尚待 GUI 人工验收。
+当前已完成数据与存储底座、DEV-06 草稿生命周期，以及 DEV-07 成员 A 的账单、元数据和存储范围。
 
 ## 工具链与依赖
 
@@ -68,7 +69,7 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar
 
 测试运行在 headless 模式，不弹窗。目录测试仅使用临时目录；测试成功不代表业务/持久化或 GUI 已验收。输出目录和本地缓存不纳入 Git。
 
-验证记录（2026-11-16）：Wrapper test 和 clean verify 的 41 个测试全部通过；打包后的 --help、非法参数退出码及 Manifest 依赖检查通过。该记录不是本次新成员机器上的验证结果。DEV-06 草稿整改分支的最新完整验证结果见 `docs/development.md` 第 13.3 节；该分支仍待评审和 GUI 人工验收。
+验证记录（2026-11-28）：`.\mvnw.cmd clean verify` 通过，171 个测试、0 失败、0 错误、0 跳过；打包生成的 JAR 与 `target/lib/` 依赖齐全，`--help` 退出 0，相对 `--data-dir` 参数退出 2。DEV-07 成员 A 的自动验证覆盖业务提交、幂等、冲突、引用迁移、启动与重启加载。
 
 ## 数据目录
 
@@ -78,7 +79,7 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar
 java -jar .\target\starflow-0.1.0-SNAPSHOT.jar "--data-dir=C:/StarFlow-demo/我的账本"
 ```
 
-显式目录必须为绝对路径，包含空格时把整个参数加引号。空值、相对路径、重复参数和未知参数会报错；默认环境变量缺失时不会退回当前工作目录。目录只做词法规范化，尚不检查权限或获取单实例锁；路径显示在窗口底部状态提示的悬浮说明中。真实账本加载尚未接入；用户明确保存记账草稿时，应用在该目录创建/原子替换 `draft.json`，临时文件使用同目录 `draft-*.tmp` 并在成功后移除。草稿不参与 `data.json`、备份或账本 revision。
+显式目录必须为绝对路径，包含空格时把整个参数加引号。空值、相对路径、重复参数和未知参数会报错；默认环境变量缺失时不会退回当前工作目录。目录只做词法规范化，尚不检查权限或获取单实例锁；路径显示在窗口底部状态提示的悬浮说明中。启动时只在 `data.json`、备份、账本临时文件和 recovery 证据均不存在时初始化并立即保存；主文件损坏、读取状态不明或存在备份/tmp/recovery 残留时停止启动，不覆盖也不自动恢复。用户明确保存记账草稿时，应用在该目录创建/原子替换 `draft.json`，临时文件使用同目录 `draft-*.tmp` 并在成功后移除。草稿不参与 `data.json`、备份或账本 revision。
 
 ## 资料入口
 
@@ -86,7 +87,7 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar "--data-dir=C:/StarFlow-demo/我�
 
 | 内容 | 路径 | 当前状态 |
 |---|---|---|
-| 开发规格 | [docs/development.md](docs/development.md) | 工程与业务基线已确认，服务签名仍需团队评审 |
+| 开发规格 | [docs/development.md](docs/development.md) | 工程与业务基线已确认；DEV-07 成员 A 的账单/元数据业务与存储实现已落地 |
 | 决策记录 | [docs/decisions.md](docs/decisions.md) | 确认范围及未实现能力 |
 | 推荐分工 | [docs/collaboration.md](docs/collaboration.md) | 待组内认领 |
 | 开发规范 | [docs/development-standards.md](docs/development-standards.md) | 编码、架构、线程、数据与测试要求 |

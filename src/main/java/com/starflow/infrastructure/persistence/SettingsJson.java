@@ -13,5 +13,7 @@ record SettingsJson(
         @JsonProperty(value = "lastSelectedDate", required = true) LocalDate lastSelectedDate,
         @JsonProperty(value = "lastCalendarMetric", required = true) CalendarMetric lastCalendarMetric,
         @JsonProperty(value = "lastCategoryId", required = true) UUID lastCategoryId,
-        @JsonProperty(value = "lastTagIds", required = true) List<UUID> lastTagIds) {
+        @JsonProperty(value = "lastTagIds", required = true) List<UUID> lastTagIds,
+        @JsonProperty(value = "defaultIncomeCategoryId", required = true) UUID defaultIncomeCategoryId,
+        @JsonProperty(value = "defaultExpenseCategoryId", required = true) UUID defaultExpenseCategoryId) {
 }
