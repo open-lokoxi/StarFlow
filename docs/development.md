@@ -403,6 +403,7 @@ interface MetadataUsageService {
 ```
 
 `CommandSuccess<T>` 表示已写入磁盘并安装快照；包含 `value`、`revision`、`committed` 和通知失败 `warnings`。幂等命中时 `committed=false`，但不得误报为保存失败。`MetadataUsageService` 为只读切片，直接返回不可变报告，不包 `Result`。
+`CommitCoordinator.addListener` / `removeListener` 用于生产装配窗口等长期监听器。同一监听器实例重复注册不会重复通知；监听器在提交线程同步执行，Swing 监听器必须切换到 EDT 更新界面，并在窗口销毁时注销。通知开始后新增的监听器从下一次提交开始接收事件；监听器异常不改变已提交事实，仍通过 `CommandSuccess.warnings` 返回。
 
 ### 6.2 命令与幂等边界
 
