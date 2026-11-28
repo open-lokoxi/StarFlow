@@ -2,6 +2,8 @@ package com.starflow.bootstrap;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -47,6 +49,18 @@ class StarFlowApplicationTest {
 
         AppContext restarted = StarFlowApplication.start(paths, DomainFixtures.CLOCK);
         assertEquals(context.snapshot().data(), restarted.snapshot().data());
+    }
+
+    @Test
+    void initializesLedgerWhenClockHasSubsecondPrecision() {
+        AppPaths paths = new AppPaths(directory);
+        Clock clock = DomainFixtures.fixedClockAt(
+                LocalDateTime.of(2026, 11, 19, 12, 34, 56, 789_000_000));
+
+        AppContext context = StarFlowApplication.start(paths, clock);
+
+        assertEquals(0, context.snapshot().data().savedAt().getNano());
+        assertTrue(Files.exists(paths.dataFile()));
     }
 
     @Test

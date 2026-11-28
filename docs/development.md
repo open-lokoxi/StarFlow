@@ -882,7 +882,8 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 
 2026-11-21 DEV-06 草稿整改：新增应用层 `EntryDraft`/`EntryDraftService`；仅在用户明确选择“保存”时将唯一草稿写入 `%LOCALAPPDATA%/StarFlow/draft.json`（或 `--data-dir` 指定目录），不做自动保存，不写入账本快照。启动进入记一笔时后台恢复；有草稿/未完成输入的退出与离开提示仅“保存”“不保存”，关闭提示取消操作；保存/删除失败停留原页。提交期间禁用表单，提交失败保留内容；提交成功后清理草稿，清理失败锁定二次提交并允许重试。新增后台线程、精确提示决策、重复提交/失败保留/空草稿恢复/清理失败等自动覆盖。`clean verify`：16 个测试类、138 个用例通过，0 失败、0 错误、0 跳过；Maven 构建成功。GUI 人工验收和非作者评审仍未完成。账单落盘与草稿清理的崩溃间隙由 DEV-07 冻结并验证幂等契约。
 2026-11-28 DEV-07 成员 A 实现：新增 `DefaultBillService`、`DefaultMetadataService`、`DefaultMetadataUsageService`、`DefaultEntryService` 和启动异常边界；账单新增使用持久化 `submissionId` 幂等，编辑/删除/批量引用/元数据命令在提交门禁内校验 `baseRevision`；分类删除迁移引用、标签删除清理引用与偏好、默认分类保护、停用引用报告均已接入。`Bill` 增加唯一 `submissionId`，`Category`/`Tag` 移除 `sortOrder`，`Settings` 增加收入/支出默认分类字段，JSON 协议同步严格校验；启动只在主文件、备份、账本 tmp 和 recovery 证据均不存在时初始化；校验失败、读取状态不明或存在残留证据会停止启动。`clean verify`：26 个测试源文件、171 个用例通过，0 失败、0 错误、0 跳过；JAR/lib 打包成功，`--help` 退出 0，相对 `--data-dir` 退出 2。本阶段不包含 UI 与 GUI 验收事项。
-2026-11-28 DEV-07 数据变更接线补漏：`App` 注册 `StarFlowWindow.dataChangedListener()`，窗口将提交线程通知异步调度到 EDT，保存最新快照并刷新当前页面提示；受控销毁时停用分发器并注销监听器，窗口关闭后到达的旧事件不会更新 Swing 组件。新增 EDT 分发、销毁后丢弃排队事件和销毁后拒绝新事件的测试。`clean verify`：27 个测试源文件、177 个用例通过，0 失败、0 错误、0 跳过；JAR/lib 打包成功。
+2026-11-28 DEV-07 数据变更接线补漏：`App` 注册 `StarFlowWindow.dataChangedListener()`，窗口将提交线程通知异步调度到 EDT，保存最新快照并刷新当前页面提示；受控销毁时停用分发器并注销监听器，窗口关闭后到达的旧事件不会更新 Swing 组件。新增 EDT 分发、销毁后丢弃排队事件和销毁后拒绝新事件的测试。`clean verify`：27 个测试源文件、178 个用例通过，0 失败、0 错误、0 跳过；JAR/lib 打包成功。
+2026-11-28 启动冒烟修复：实际 JAR 首次启动时发现系统时钟纳秒与 JSON 秒级精度不一致，导致初始账本写入后的回读校验失败并返回 STORAGE_WRITE_FAILED；`DefaultAppDataFactory` 统一将初始化时间截断到秒，并新增非整秒 Clock 的启动回归测试。实际 JAR 使用独立数据目录启动后成功创建 `data.json` 和“星记 StarFlow”窗口，窗口响应正常，发送关闭消息后进程正常退出。
 
 ## 14. 测试数据和验收标准
 
