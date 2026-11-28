@@ -6,16 +6,26 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -27,22 +37,42 @@ import javax.swing.SwingUtilities;
 
 import com.starflow.application.entry.EntryDraft;
 import com.starflow.application.entry.EntryDraftService;
-import com.starflow.application.entry.EntryService;
-import com.starflow.application.entry.UnavailableEntryService;
-import com.starflow.application.persistence.StorageException;
+import com.starflow.application.result.CommandSuccess;
 import com.starflow.application.result.ErrorCode;
+import com.starflow.application.result.FieldError;
 import com.starflow.application.result.Result;
 import com.starflow.domain.enums.BillType;
+import com.starflow.domain.enums.PaymentMethod;
+import com.starflow.domain.model.AppSnapshot;
+import com.starflow.domain.model.Bill;
+import com.starflow.domain.model.Category;
+import com.starflow.domain.model.Tag;
+import com.starflow.domain.ordering.DisplayNameOrder;
 
+/**
+ * 记一笔 / 编辑账单页面。
+ *
+ * <p>新增流程独占 {@code draft.json}；编辑流程从不读写草稿。页面只负责收集输入、
+ * 调用 {@link EntryPresenter} 和解释结果，不直接修改快照或绕过账单服务。
+ */
 public final class EntryView extends JPanel {
     private static final String DRAFT_NOT_SAVED_MESSAGE = "当前草稿仍在页面中，尚未写入账本。";
+    private static final String SERVICE_UNAVAILABLE_MESSAGE = "账单服务尚未接入；当前输入仍保留在页面中。";
     private static final System.Logger LOGGER = System.getLogger(EntryView.class.getName());
 
     private final Clock clock;
+    private final Supplier<AppSnapshot> snapshotSource;
+    private final EntryPresenter presenter;
+    private final EntryDraftService draftService;
+    private final ExecutorService backgroundExecutor;
+
     private final JLabel amountError = errorLabel();
     private final JLabel dateError = errorLabel();
     private final JLabel timeError = errorLabel();
     private final JLabel purposeError = errorLabel();
+    private final JLabel noteError = errorLabel();
+    private final JLabel categoryError = errorLabel();
+    private final JLabel tagError = errorLabel();
     private final JLabel status = new JLabel(DRAFT_NOT_SAVED_MESSAGE);
 
     private final JTextField amountField = new JTextField();
@@ -51,46 +81,67 @@ public final class EntryView extends JPanel {
     private final JTextField purposeField = new JTextField();
     private final JCheckBox expenseType = new JCheckBox("支出", true);
     private final JCheckBox incomeType = new JCheckBox("收入");
-    private final JTextField paymentMethodField = new JTextField();
+    private final JComboBox<CategoryChoice> categoryBox = new JComboBox<>();
+    private final JPanel tagPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+    private final Map<UUID, JCheckBox> tagChecks = new LinkedHashMap<>();
+    private final JComboBox<PaymentChoice> paymentBox = new JComboBox<>();
     private final JTextArea noteArea = new JTextArea(4, 30);
-    private final EntryService entryService;
-    private final EntryDraftService draftService;
-    private final ExecutorService backgroundExecutor;
+
+    private final JLabel titleLabel = new JLabel("记一笔");
+    private final JLabel subtitleLabel = new JLabel("金额、日期和用途为必填；分类与支付方式按当前数据快照选择。");
     private final JButton saveButton;
     private final JButton validateButton = new JButton("检查草稿");
     private final JButton retryCleanupButton = new JButton("重试清理已提交草稿");
-    private final List<JComponent> editableControls;
+    private final JButton manageMetadataButton = new JButton("管理分类和标签");
 
+    private EntryMode mode = EntryMode.NEW;
+    private UUID submissionId = UUID.randomUUID();
+    private UUID editingBillId;
+    private UUID editingOriginalCategoryId;
+    private long editingBaseRevision;
+    private UUID selectedCategoryId;
+    private PaymentMethod selectedPaymentMethod;
+    private UUID baselineCategoryId;
+    private PaymentMethod baselinePaymentMethod;
     private String savedDate = "";
     private BillType savedType = BillType.EXPENSE;
+    private EditBaseline editBaseline;
     private boolean persistedDraftPresent;
     private boolean draftLoadFailed;
     private boolean cleanupPending;
+    private boolean needsReconfirmation;
     private volatile boolean busy;
     private volatile boolean submitting;
+    private boolean updatingType;
     private Runnable operationFinished = () -> { };
+    private Runnable manageMetadataAction;
+    private Consumer<Bill> entrySavedAction = ignored -> { };
+    private Consumer<Bill> editSavedAction = ignored -> { };
+    private Runnable snapshotRefreshAction = () -> { };
 
     public EntryView(Clock clock) {
-        this(clock, new UnavailableEntryService(), null);
+        this(clock, () -> null, null, null);
     }
 
-    public EntryView(Clock clock, EntryService entryService) {
-        this(clock, entryService, null);
+    public EntryView(Clock clock, EntryPresenter presenter, EntryDraftService draftService) {
+        this(clock, () -> null, presenter, draftService);
     }
 
-    public EntryView(Clock clock, EntryService entryService, EntryDraftService draftService) {
-        this(clock, entryService, draftService, Executors.newSingleThreadExecutor(task -> {
+    public EntryView(Clock clock, Supplier<AppSnapshot> snapshotSource,
+                     EntryPresenter presenter, EntryDraftService draftService) {
+        this(clock, snapshotSource, presenter, draftService, Executors.newSingleThreadExecutor(task -> {
             Thread thread = new Thread(task, "starflow-entry-background");
             thread.setDaemon(true);
             return thread;
         }));
     }
 
-    EntryView(Clock clock, EntryService entryService, EntryDraftService draftService,
-              ExecutorService backgroundExecutor) {
+    EntryView(Clock clock, Supplier<AppSnapshot> snapshotSource, EntryPresenter presenter,
+              EntryDraftService draftService, ExecutorService backgroundExecutor) {
         super(new BorderLayout(0, 16));
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.entryService = Objects.requireNonNull(entryService, "entryService");
+        this.snapshotSource = Objects.requireNonNull(snapshotSource, "snapshotSource");
+        this.presenter = presenter;
         this.draftService = draftService;
         this.backgroundExecutor = Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
         requireEventDispatchThread();
@@ -99,22 +150,49 @@ public final class EntryView extends JPanel {
         validateButton.addActionListener(event -> validateDraftInView());
         retryCleanupButton.setEnabled(false);
         retryCleanupButton.addActionListener(event -> retryCommittedDraftCleanup());
+        manageMetadataButton.setEnabled(false);
+        manageMetadataButton.setToolTipText("进入分类与标签管理；返回时保留当前表单。");
+        manageMetadataButton.addActionListener(event -> {
+            if (manageMetadataAction != null && !busy) {
+                manageMetadataAction.run();
+            }
+        });
+        expenseType.addActionListener(event -> typeSelectionChanged(expenseType, incomeType));
+        incomeType.addActionListener(event -> typeSelectionChanged(incomeType, expenseType));
+        categoryBox.addActionListener(event -> {
+            if (updatingType) {
+                return;
+            }
+            CategoryChoice choice = (CategoryChoice) categoryBox.getSelectedItem();
+            selectedCategoryId = choice == null ? null : choice.category().id();
+            categoryError.setText("");
+        });
+        paymentBox.addActionListener(event -> {
+            PaymentChoice choice = (PaymentChoice) paymentBox.getSelectedItem();
+            selectedPaymentMethod = choice == null ? null : choice.paymentMethod();
+        });
 
+        rebuildPaymentOptions();
+        resetNewForm();
         add(header(), BorderLayout.NORTH);
         add(body(), BorderLayout.CENTER);
         add(statusBar(), BorderLayout.SOUTH);
-        editableControls = List.of(amountField, dateField, timeField, purposeField,
-                expenseType, incomeType, paymentMethodField, noteArea, saveButton, validateButton);
+        updateControlAvailability();
     }
 
     public boolean hasDirtyDraft() {
         requireEventDispatchThread();
+        if (mode == EntryMode.EDIT) {
+            return editBaseline != null && !editBaseline.matches(snapshotContent());
+        }
         return !amountField.getText().isBlank()
-                || !dateField.getText().trim().equals(savedDate)
                 || !timeField.getText().isBlank()
+                || !dateField.getText().trim().equals(savedDate)
                 || !purposeField.getText().isBlank()
                 || currentType() != savedType
-                || !paymentMethodField.getText().isBlank()
+                || !Objects.equals(selectedCategoryId, baselineCategoryId)
+                || !selectedTagIds().isEmpty()
+                || selectedPaymentMethod != baselinePaymentMethod
                 || !noteArea.getText().isBlank();
     }
 
@@ -128,32 +206,235 @@ public final class EntryView extends JPanel {
         return cleanupPending;
     }
 
+    public boolean isEditing() {
+        requireEventDispatchThread();
+        return mode == EntryMode.EDIT;
+    }
+
+    public boolean isBusy() {
+        return busy;
+    }
+
+    public boolean isSubmitting() {
+        return submitting;
+    }
+
+    boolean isSaveEnabled() {
+        return saveButton.isEnabled();
+    }
+
+    public UUID submissionId() {
+        requireEventDispatchThread();
+        return submissionId;
+    }
+
+    public UUID selectedCategoryId() {
+        requireEventDispatchThread();
+        return selectedCategoryId;
+    }
+
+    public List<UUID> selectedTagIds() {
+        requireEventDispatchThread();
+        return tagChecks.entrySet().stream()
+                .filter(entry -> entry.getValue().isSelected())
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    public PaymentMethod selectedPaymentMethod() {
+        requireEventDispatchThread();
+        return selectedPaymentMethod;
+    }
+
+    String statusTextForTest() {
+        return status.getText();
+    }
+
+    public void selectCategory(UUID categoryId) {
+        requireEventDispatchThread();
+        setSelectedCategory(categoryId);
+        categoryError.setText("");
+    }
+
+    public void setSelectedTags(Collection<UUID> tagIds) {
+        requireEventDispatchThread();
+        Set<UUID> requested = tagIds == null ? Set.of() : new LinkedHashSet<>(tagIds);
+        int selectedCount = 0;
+        for (var entry : tagChecks.entrySet()) {
+            boolean select = requested.contains(entry.getKey()) && selectedCount < Bill.MAX_TAGS;
+            entry.getValue().setSelected(select);
+            if (select) {
+                selectedCount++;
+            }
+        }
+        if (requested.size() > Bill.MAX_TAGS) {
+            tagError.setText("标签最多 10 个。");
+            status.setText("标签最多 10 个；超出部分未选中。");
+        }
+        validateTagLimit();
+    }
+
+    public void selectPaymentMethod(PaymentMethod paymentMethod) {
+        requireEventDispatchThread();
+        setSelectedPayment(paymentMethod);
+    }
+
+    /** Starts a new-entry form. A new stable submission id is generated once per new flow. */
+    public void startNewEntry() {
+        requireEventDispatchThread();
+        if (busy || submitting) {
+            return;
+        }
+        mode = EntryMode.NEW;
+        editingBillId = null;
+        editingOriginalCategoryId = null;
+        editingBaseRevision = 0;
+        editBaseline = null;
+        submissionId = UUID.randomUUID();
+        persistedDraftPresent = false;
+        draftLoadFailed = false;
+        cleanupPending = false;
+        resetNewForm();
+        titleLabel.setText("记一笔");
+        subtitleLabel.setText("金额、日期和用途为必填；分类与支付方式按当前数据快照选择。");
+        status.setText(DRAFT_NOT_SAVED_MESSAGE);
+        updateControlAvailability();
+    }
+
+    /** Loads an existing bill into EDIT state; this path never reads or writes draft.json. */
+    public void startEditing(Bill bill, AppSnapshot snapshot) {
+        requireEventDispatchThread();
+        Objects.requireNonNull(bill, "bill");
+        Objects.requireNonNull(snapshot, "snapshot");
+        if (busy || submitting) {
+            return;
+        }
+        mode = EntryMode.EDIT;
+        editingBillId = bill.id();
+        editingOriginalCategoryId = bill.categoryId();
+        editingBaseRevision = snapshot.revision();
+        submissionId = UUID.randomUUID();
+        persistedDraftPresent = false;
+        draftLoadFailed = false;
+        cleanupPending = false;
+        needsReconfirmation = false;
+
+        amountField.setText(com.starflow.domain.validation.Money.formatCent(bill.amountCent()));
+        dateField.setText(bill.occurredAt().toLocalDate().toString());
+        timeField.setText(bill.timePrecision() == com.starflow.domain.enums.TimePrecision.SECOND
+                ? bill.occurredAt().toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+                : "");
+        purposeField.setText(bill.merchantOrPurpose());
+        noteArea.setText(bill.note());
+        setTypeWithoutPrompt(bill.type());
+        selectedCategoryId = bill.categoryId();
+        selectedPaymentMethod = bill.paymentMethod();
+        rebuildCategoryOptions();
+        rebuildTagOptions(bill.tagIds());
+        rebuildPaymentOptions();
+        setSelectedCategory(bill.categoryId());
+        setSelectedPayment(bill.paymentMethod());
+        setSelectedTags(bill.tagIds());
+        savedDate = dateField.getText().trim();
+        savedType = bill.type();
+        baselineCategoryId = selectedCategoryId;
+        baselinePaymentMethod = selectedPaymentMethod;
+        editBaseline = snapshotContent();
+        clearFieldErrors();
+        titleLabel.setText("编辑账单");
+        subtitleLabel.setText("编辑不会生成草稿；返回前若未保存修改，只会询问是否放弃。");
+        status.setText("正在编辑已有账单；修改尚在页面中。");
+        updateControlAvailability();
+    }
+
+    /** After a save succeeds the owning page can return to its source page. */
+    public void abandonEditing() {
+        requireEventDispatchThread();
+        startNewEntry();
+        loadPersistedDraft();
+    }
+
+    public void setManageMetadataAction(Runnable action) {
+        manageMetadataAction = Objects.requireNonNull(action, "action");
+        updateControlAvailability();
+    }
+
+    public void setEntrySavedAction(Consumer<Bill> action) {
+        entrySavedAction = Objects.requireNonNull(action, "action");
+    }
+
+    public void setEditSavedAction(Consumer<Bill> action) {
+        editSavedAction = Objects.requireNonNull(action, "action");
+    }
+
+    public void setSnapshotRefreshAction(Runnable action) {
+        snapshotRefreshAction = Objects.requireNonNull(action, "action");
+    }
+
+    /**
+     * Re-applies the current snapshot to selectors after DataChanged or a return from
+     * ENTRY_SETTINGS. Other form fields are never cleared.
+     */
+    public void reconcileSelections() {
+        requireEventDispatchThread();
+        List<UUID> previousTagIds = selectedTagIds();
+        rebuildCategoryOptions();
+        rebuildTagOptions(previousTagIds);
+        rebuildPaymentOptions();
+        setSelectedCategory(selectedCategoryId);
+        setSelectedPayment(selectedPaymentMethod);
+        setSelectedTags(previousTagIds);
+        boolean changed = removeInvalidSelections(previousTagIds);
+        if (changed) {
+            status.setText("原分类或标签已删除/停用；其他字段未清空，请重新确认失效选项。");
+        }
+        updateControlAvailability();
+    }
+
     DraftSnapshot snapshotDraft() {
         requireEventDispatchThread();
-        return new DraftSnapshot(amountField.getText(), dateField.getText(), timeField.getText(),
-                purposeField.getText(), currentType(), paymentMethodField.getText(), noteArea.getText());
+        return new DraftSnapshot(submissionId, amountField.getText(), dateField.getText(),
+                timeField.getText(), purposeField.getText(), currentType(), selectedCategoryId,
+                selectedTagIds(), selectedPaymentMethod == null ? "" : selectedPaymentMethod.name(),
+                noteArea.getText());
     }
 
     void restoreDraft(DraftSnapshot draft) {
         requireEventDispatchThread();
         Objects.requireNonNull(draft, "draft");
+        mode = EntryMode.NEW;
+        editingOriginalCategoryId = null;
+        submissionId = draft.submissionId();
         amountField.setText(draft.amount());
         dateField.setText(draft.date());
         timeField.setText(draft.time());
         purposeField.setText(draft.purpose());
-        boolean expense = draft.type() != BillType.INCOME;
-        expenseType.setSelected(expense);
-        incomeType.setSelected(!expense);
-        paymentMethodField.setText(draft.paymentMethod());
         noteArea.setText(draft.note());
+        setTypeWithoutPrompt(draft.type());
+        selectedCategoryId = draft.categoryId();
+        selectedPaymentMethod = parsePaymentMethodOrNull(draft.paymentMethod());
+        rebuildCategoryOptions();
+        rebuildTagOptions(draft.tagIds());
+        rebuildPaymentOptions();
+        setSelectedCategory(draft.categoryId());
+        setSelectedPayment(selectedPaymentMethod);
+        setSelectedTags(draft.tagIds());
+        boolean invalidSelectionsRemoved = removeInvalidSelections(draft.tagIds());
+        savedDate = draft.date().trim();
+        savedType = draft.type();
+        baselineCategoryId = selectedCategoryId;
+        baselinePaymentMethod = selectedPaymentMethod;
         persistedDraftPresent = true;
-        status.setText("草稿已恢复；尚未写入账本。");
+        draftLoadFailed = false;
+        status.setText(invalidSelectionsRemoved
+                ? "草稿已恢复；原分类或标签已失效，请重新确认；其他字段未清空。"
+                : "草稿已恢复；尚未写入账本。");
     }
 
     /** Loads the saved draft on the background executor and applies it on the EDT. */
     public void loadPersistedDraft() {
         requireEventDispatchThread();
-        if (draftService == null || busy) {
+        if (draftService == null || busy || mode == EntryMode.EDIT) {
             return;
         }
         startOperation("正在读取已保存草稿……");
@@ -175,7 +456,7 @@ public final class EntryView extends JPanel {
     public void saveDraft(Consumer<Boolean> completion) {
         requireEventDispatchThread();
         Objects.requireNonNull(completion, "completion");
-        if (busy || cleanupPending) {
+        if (mode == EntryMode.EDIT || busy || cleanupPending) {
             completion.accept(false);
             return;
         }
@@ -207,12 +488,18 @@ public final class EntryView extends JPanel {
     public void discardDraft(Consumer<Boolean> completion) {
         requireEventDispatchThread();
         Objects.requireNonNull(completion, "completion");
+        if (mode == EntryMode.EDIT) {
+            completion.accept(true);
+            return;
+        }
         if (busy || cleanupPending) {
             completion.accept(false);
             return;
         }
         if (draftService == null) {
-            resetForm();
+            resetNewForm();
+            submissionId = UUID.randomUUID();
+            persistedDraftPresent = false;
             status.setText("草稿已清理。");
             completion.accept(true);
             return;
@@ -230,40 +517,21 @@ public final class EntryView extends JPanel {
         }, "清理草稿任务无法启动。", completion);
     }
 
-    public boolean isBusy() {
-        return busy;
-    }
-
-    public boolean isSubmitting() {
-        return submitting;
-    }
-
-    boolean isSaveEnabled() {
-        return saveButton.isEnabled();
-    }
-
-    record DraftSnapshot(String amount, String date, String time, String purpose,
-                         BillType type, String paymentMethod, String note) {
-        EntryDraft toEntryDraft() {
-            return new EntryDraft(type, amount, date, time, purpose, paymentMethod, note);
-        }
-    }
-
     private void validateDraftInView() {
         requireEventDispatchThread();
         EntryDraftValidator.ValidationResult result = validateDraft();
         showErrors(result);
-        status.setText(result.isValid()
+        validateCategoryAndTags();
+        status.setText(result.isValid() && categoryError.getText().isEmpty() && tagError.getText().isEmpty()
                 ? "字段检查已通过；当前草稿仍在页面中。"
                 : "请先修正标记的字段；当前草稿仍在页面中。");
     }
 
     private JComponent header() {
         JPanel header = new JPanel(new BorderLayout(0, 4));
-        JLabel title = new JLabel("记一笔");
-        title.setFont(title.getFont().deriveFont(title.getFont().getSize2D() + 8));
-        header.add(title, BorderLayout.NORTH);
-        header.add(new JLabel("手动记账草稿；账单服务待接入。"), BorderLayout.CENTER);
+        titleLabel.setFont(titleLabel.getFont().deriveFont(titleLabel.getFont().getSize2D() + 8));
+        header.add(titleLabel, BorderLayout.NORTH);
+        header.add(subtitleLabel, BorderLayout.CENTER);
         return header;
     }
 
@@ -285,16 +553,16 @@ public final class EntryView extends JPanel {
         row = addField(form, constraints, row, "", timeError);
         row = addField(form, constraints, row, "用途", purposeField);
         row = addField(form, constraints, row, "", purposeError);
-        row = addField(form, constraints, row, "分类", placeholder("等待分类数据；当前不提供可选分类。"));
-        row = addField(form, constraints, row, "标签", placeholder("等待标签数据；当前不提供可选标签。"));
-        row = addField(form, constraints, row, "支付方式", paymentMethodField);
+        row = addField(form, constraints, row, "分类", categoryBox);
+        row = addField(form, constraints, row, "", categoryError);
+        row = addField(form, constraints, row, "标签（最多10个）", new JScrollPane(tagPanel));
+        row = addField(form, constraints, row, "", tagError);
+        row = addField(form, constraints, row, "支付方式", paymentBox);
         row = addField(form, constraints, row, "备注", new JScrollPane(noteArea));
+        row = addField(form, constraints, row, "", noteError);
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        JButton manageMetadata = new JButton("管理分类和标签");
-        manageMetadata.setEnabled(false);
-        manageMetadata.setToolTipText("分类/标签管理将在元数据服务接入后开放。");
-        actions.add(manageMetadata);
+        actions.add(manageMetadataButton);
         actions.add(validateButton);
         actions.add(saveButton);
         actions.add(retryCleanupButton);
@@ -313,25 +581,38 @@ public final class EntryView extends JPanel {
 
     private void submitDraft() {
         requireEventDispatchThread();
-        if (busy || cleanupPending) {
+        if (busy || submitting || cleanupPending) {
             return;
         }
         EntryDraftValidator.ValidationResult validation = validateDraft();
         showErrors(validation);
-        if (!validation.isValid()) {
+        validateCategoryAndTags();
+        if (!validation.isValid() || !categoryError.getText().isEmpty()
+                || !tagError.getText().isEmpty()) {
             status.setText("请先修正标记的字段；当前草稿仍在页面中。");
             return;
         }
+        if (presenter == null) {
+            status.setText(SERVICE_UNAVAILABLE_MESSAGE);
+            return;
+        }
 
-        EntryDraft draft = currentEntryDraft();
+        EntryMode submittedMode = mode;
+        UUID submittedBillId = editingBillId;
+        long submittedRevision = editingBaseRevision;
+        EntryDraft draft = snapshotDraft().toEntryDraft();
         submitting = true;
-        startOperation("正在保存账单；保存完成前不会重复提交。");
+        startOperation(submittedMode == EntryMode.EDIT
+                ? "正在保存修改；保存完成前不会重复提交。"
+                : "正在保存账单；保存完成前不会重复提交。");
         executeBackground(() -> {
-            Result<EntryService.EntrySubmission> submission;
+            Result<CommandSuccess<Bill>> submission;
             try {
-                submission = entryService.submit(draft);
+                submission = submittedMode == EntryMode.EDIT
+                        ? presenter.update(draft, submittedBillId, submittedRevision)
+                        : presenter.submit(draft);
                 if (submission == null) {
-                    throw new IllegalStateException("EntryService returned null");
+                    throw new IllegalStateException("EntryPresenter returned null");
                 }
             } catch (RuntimeException exception) {
                 logFailure("Entry submission service failed.", exception);
@@ -340,18 +621,19 @@ public final class EntryView extends JPanel {
             }
 
             RuntimeException cleanupFailure = null;
-            if (submission instanceof Result.Success<EntryService.EntrySubmission>
+            if (submittedMode == EntryMode.NEW && submission instanceof Result.Success<?>
                     && draftService != null) {
                 try {
                     draftService.clear();
                 } catch (RuntimeException exception) {
-                    cleanupFailure = logFailure("Bill was saved but its entry draft could not be cleared.",
-                            exception);
+                    cleanupFailure = logFailure(
+                            "Bill was saved but its entry draft could not be cleared.", exception);
                 }
             }
-            Result<EntryService.EntrySubmission> result = submission;
+            Result<CommandSuccess<Bill>> result = submission;
             RuntimeException cleanupError = cleanupFailure;
-            SwingUtilities.invokeLater(() -> applySubmissionResult(result, cleanupError));
+            SwingUtilities.invokeLater(() ->
+                    applySubmissionResult(result, cleanupError, submittedMode));
         }, "保存任务无法启动。");
     }
 
@@ -363,10 +645,9 @@ public final class EntryView extends JPanel {
             draftLoadFailed = true;
             status.setText("草稿读取失败：" + failure.getMessage() + " 当前页面为空。");
         } else if (draft != null) {
-            draftLoadFailed = false;
-            restoreDraft(new DraftSnapshot(draft.amount(), draft.date(), draft.time(),
-                    draft.purpose(), draft.type(), draft.paymentMethod(), draft.note()));
-            status.setText("已恢复上次明确保存的草稿；草稿尚未成为账单。");
+            restoreDraft(new DraftSnapshot(draft.submissionId(), draft.amount(), draft.date(),
+                    draft.time(), draft.purpose(), draft.type(), draft.categoryId(), draft.tagIds(),
+                    draft.paymentMethod(), draft.note()));
         } else {
             persistedDraftPresent = false;
             draftLoadFailed = false;
@@ -394,7 +675,8 @@ public final class EntryView extends JPanel {
         if (failure == null) {
             persistedDraftPresent = false;
             draftLoadFailed = false;
-            resetForm();
+            resetNewForm();
+            submissionId = UUID.randomUUID();
             status.setText("草稿已清理。");
         } else {
             status.setText("草稿清理失败：" + failure.getMessage() + " 当前仍留在记账页。");
@@ -403,13 +685,19 @@ public final class EntryView extends JPanel {
         operationFinished.run();
     }
 
-    private void applySubmissionResult(Result<EntryService.EntrySubmission> submission,
-                                       RuntimeException cleanupFailure) {
+    private void applySubmissionResult(Result<CommandSuccess<Bill>> submission,
+                                       RuntimeException cleanupFailure, EntryMode submittedMode) {
         requireEventDispatchThread();
         submitting = false;
         finishOperation();
-        if (submission instanceof Result.Success<EntryService.EntrySubmission>) {
-            if (cleanupFailure != null) {
+        if (submission instanceof Result.Success<CommandSuccess<Bill>> success) {
+            CommandSuccess<Bill> value = success.value();
+            if (value == null) {
+                status.setText("保存结果缺少账单信息；当前输入仍保留。");
+                operationFinished.run();
+                return;
+            }
+            if (submittedMode == EntryMode.NEW && cleanupFailure != null) {
                 cleanupPending = true;
                 persistedDraftPresent = true;
                 updateControlAvailability();
@@ -418,48 +706,117 @@ public final class EntryView extends JPanel {
                 operationFinished.run();
                 return;
             }
-            persistedDraftPresent = false;
-            draftLoadFailed = false;
-            clearAfterBillSuccess();
-            status.setText("账单已保存。");
+
+            String successMessage = value.committed()
+                    ? (submittedMode == EntryMode.EDIT ? "账单修改已保存。" : "账单已保存。")
+                    : "相同提交已存在，本次未重复写入。";
+            if (!value.warnings().isEmpty()) {
+                successMessage += " 有 " + value.warnings().size() + " 个通知警告；无需重复提交。";
+            }
+            status.setText(successMessage);
+            needsReconfirmation = false;
+            if (submittedMode == EntryMode.EDIT) {
+                editBaseline = snapshotContent();
+                editingBaseRevision = value.revision();
+                editSavedAction.accept(value.value());
+            } else {
+                persistedDraftPresent = false;
+                draftLoadFailed = false;
+                clearAfterBillSuccess();
+                entrySavedAction.accept(value.value());
+            }
+            updateControlAvailability();
             operationFinished.run();
             return;
         }
-        Result.Failure<EntryService.EntrySubmission> failure =
-                (Result.Failure<EntryService.EntrySubmission>) submission;
+
+        Result.Failure<CommandSuccess<Bill>> failure =
+                (Result.Failure<CommandSuccess<Bill>>) submission;
         if (failure.code() == ErrorCode.VALIDATION_ERROR) {
             showErrors(EntryDraftValidator.fromFailure(failure));
+            showSelectionErrors(failure.fieldErrors());
         }
-        status.setText(failure.message() + " 当前草稿仍保留。");
+        switch (failure.code()) {
+            case SUBMISSION_CONFLICT -> status.setText(
+                    "该提交标识对应的账单内容不一致；账单已存在，当前草稿已保留，请核对后再决定。");
+            case STALE_SNAPSHOT -> {
+                refreshSnapshotForReconfirmation();
+                status.setText("数据已刷新；请重新确认当前内容后再次保存，系统不会自动重放。");
+            }
+            case BUSY -> status.setText("另一项修改正在保存；当前输入已保留，请稍后重试。");
+            case STORAGE_WRITE_FAILED -> status.setText(
+                    "账本写入失败；当前输入已保留，请检查数据目录后重试。");
+            case NOT_FOUND -> status.setText("目标账单已不存在；当前修改仍保留，请返回列表刷新。");
+            default -> status.setText(failure.message() + " 当前输入仍保留。");
+        }
+        needsReconfirmation = failure.code() == ErrorCode.STALE_SNAPSHOT;
+        updateControlAvailability();
         operationFinished.run();
+    }
+
+    private void refreshSnapshotForReconfirmation() {
+        snapshotRefreshAction.run();
+        AppSnapshot snapshot = snapshotSource.get();
+        if (snapshot != null) {
+            if (mode == EntryMode.EDIT) {
+                editingBaseRevision = snapshot.revision();
+            }
+            reconcileSelections();
+        }
     }
 
     private EntryDraftValidator.ValidationResult validateDraft() {
         return EntryDraftValidator.validate(amountField.getText(), dateField.getText(),
-                timeField.getText(), purposeField.getText(), clock);
+                timeField.getText(), purposeField.getText(), noteArea.getText(), clock);
+    }
+
+    private void validateCategoryAndTags() {
+        categoryError.setText(selectedCategoryId == null ? "请选择分类。" : "");
+        tagError.setText(selectedTagIds().size() > Bill.MAX_TAGS ? "标签最多 10 个。" : "");
     }
 
     private EntryDraft currentEntryDraft() {
-        return new EntryDraft(currentType(), amountField.getText().trim(), dateField.getText().trim(),
-                timeField.getText().trim(), purposeField.getText().trim(),
-                paymentMethodField.getText().trim(), noteArea.getText().trim());
+        return snapshotDraft().toEntryDraft();
     }
 
-    private void resetForm() {
+    private void resetNewForm() {
         amountField.setText("");
-        dateField.setText("");
         timeField.setText("");
         purposeField.setText("");
-        paymentMethodField.setText("");
         noteArea.setText("");
-        expenseType.setSelected(true);
-        incomeType.setSelected(false);
-        savedDate = "";
+        savedDate = LocalDate.now(clock).toString();
+        dateField.setText(savedDate);
         savedType = BillType.EXPENSE;
-        amountError.setText("");
-        dateError.setText("");
-        timeError.setText("");
-        purposeError.setText("");
+        setTypeWithoutPrompt(savedType);
+        selectedCategoryId = initialCategoryId();
+        selectedPaymentMethod = null;
+        baselineCategoryId = selectedCategoryId;
+        baselinePaymentMethod = null;
+        rebuildCategoryOptions();
+        rebuildTagOptions(List.of());
+        rebuildPaymentOptions();
+        setSelectedCategory(selectedCategoryId);
+        setSelectedPayment(null);
+        clearFieldErrors();
+    }
+
+    private UUID initialCategoryId() {
+        AppSnapshot snapshot = snapshotSource.get();
+        if (snapshot == null) {
+            return null;
+        }
+        UUID fromSettings = snapshot.data().settings().lastCategoryId();
+        Category category = fromSettings == null ? null : snapshot.categoriesById().get(fromSettings);
+        if (category != null && category.enabled() && category.scope().supports(currentType())) {
+            return category.id();
+        }
+        return snapshot.data().categories().stream()
+                .filter(Category::enabled)
+                .filter(categoryValue -> categoryValue.scope().supports(currentType()))
+                .sorted(DisplayNameOrder.comparator(Category::name, Category::id))
+                .map(Category::id)
+                .findFirst()
+                .orElse(null);
     }
 
     private void clearAfterBillSuccess() {
@@ -468,14 +825,16 @@ public final class EntryView extends JPanel {
         amountField.setText("");
         timeField.setText("");
         purposeField.setText("");
-        paymentMethodField.setText("");
         noteArea.setText("");
+        setSelectedTags(List.of());
         savedDate = date;
         savedType = type;
-        amountError.setText("");
-        dateError.setText("");
-        timeError.setText("");
-        purposeError.setText("");
+        submissionId = UUID.randomUUID();
+        needsReconfirmation = false;
+        clearFieldErrors();
+        removeInvalidSelections();
+        baselineCategoryId = selectedCategoryId;
+        baselinePaymentMethod = selectedPaymentMethod;
     }
 
     private void retryCommittedDraftCleanup() {
@@ -513,6 +872,218 @@ public final class EntryView extends JPanel {
         operationFinished.run();
     }
 
+    private void typeSelectionChanged(JCheckBox selected, JCheckBox other) {
+        if (updatingType) {
+            return;
+        }
+        keepSingleType(selected, other);
+        UUID previousCategory = selectedCategoryId;
+        rebuildCategoryOptions();
+        AppSnapshot snapshot = snapshotSource.get();
+        Category category = snapshot == null || previousCategory == null
+                ? null : snapshot.categoriesById().get(previousCategory);
+        if (category == null || !category.scope().supports(currentType())) {
+            selectedCategoryId = null;
+            setSelectedCategory(null);
+            if (previousCategory != null) {
+                status.setText("收支类型已切换；原分类不兼容，已清空分类，标签和其他字段保留。");
+            }
+        } else {
+            setSelectedCategory(previousCategory);
+        }
+    }
+
+    private void setTypeWithoutPrompt(BillType type) {
+        updatingType = true;
+        try {
+            boolean expense = type != BillType.INCOME;
+            expenseType.setSelected(expense);
+            incomeType.setSelected(!expense);
+        } finally {
+            updatingType = false;
+        }
+    }
+
+    private void rebuildCategoryOptions() {
+        AppSnapshot snapshot = snapshotSource.get();
+        List<Category> categories = new ArrayList<>();
+        if (snapshot != null) {
+            categories.addAll(snapshot.data().categories().stream()
+                    .filter(Category::enabled)
+                    .filter(category -> category.scope().supports(currentType()))
+                    .sorted(DisplayNameOrder.comparator(Category::name, Category::id))
+                    .toList());
+            Category current = selectedCategoryId == null ? null
+                    : snapshot.categoriesById().get(selectedCategoryId);
+            boolean keepOriginalDisabledCategory = mode == EntryMode.EDIT
+                    && current != null
+                    && !current.enabled()
+                    && Objects.equals(current.id(), editingOriginalCategoryId)
+                    && current.scope().supports(currentType());
+            if (keepOriginalDisabledCategory
+                    && categories.stream().noneMatch(category -> category.id().equals(current.id()))) {
+                categories.add(current);
+                categories.sort(DisplayNameOrder.comparator(Category::name, Category::id));
+            }
+        }
+        updatingType = true;
+        try {
+            categoryBox.removeAllItems();
+            for (Category category : categories) {
+                categoryBox.addItem(new CategoryChoice(category));
+            }
+            setSelectedCategory(selectedCategoryId);
+        } finally {
+            updatingType = false;
+        }
+    }
+
+    private void rebuildTagOptions(Collection<UUID> selected) {
+        AppSnapshot snapshot = snapshotSource.get();
+        Set<UUID> requested = selected == null ? Set.of() : new LinkedHashSet<>(selected);
+        tagPanel.removeAll();
+        tagChecks.clear();
+        if (snapshot != null) {
+            List<Tag> tags = new ArrayList<>(snapshot.data().tags().stream()
+                    .filter(tag -> tag.enabled() || requested.contains(tag.id()))
+                    .sorted(DisplayNameOrder.comparator(Tag::name, Tag::id))
+                    .toList());
+            for (Tag tag : tags) {
+                JCheckBox check = new JCheckBox(tag.name() + (tag.enabled() ? "" : "（已停用）"));
+                check.setSelected(requested.contains(tag.id()));
+                check.addActionListener(event -> tagSelectionChanged(check));
+                tagChecks.put(tag.id(), check);
+                tagPanel.add(check);
+            }
+        }
+        tagPanel.revalidate();
+        tagPanel.repaint();
+        validateTagLimit();
+    }
+
+    private void rebuildPaymentOptions() {
+        PaymentMethod selected = selectedPaymentMethod;
+        paymentBox.removeAllItems();
+        paymentBox.addItem(new PaymentChoice("未选择", null));
+        for (PaymentMethod method : PaymentMethod.values()) {
+            paymentBox.addItem(new PaymentChoice(method.name(), method));
+        }
+        setSelectedPayment(selected);
+    }
+
+    private void tagSelectionChanged(JCheckBox selected) {
+        if (selected.isSelected() && selectedTagIds().size() > Bill.MAX_TAGS) {
+            selected.setSelected(false);
+            tagError.setText("标签最多 10 个。");
+            status.setText("标签最多 10 个；本次多选未生效。");
+        } else {
+            tagError.setText("");
+        }
+        validateTagLimit();
+    }
+
+    private void validateTagLimit() {
+        int selectedCount = selectedTagIds().size();
+        for (JCheckBox check : tagChecks.values()) {
+            check.setEnabled(!busy && !submitting && !cleanupPending
+                    && (check.isSelected() || selectedCount < Bill.MAX_TAGS));
+        }
+        if (selectedCount > Bill.MAX_TAGS) {
+            tagError.setText("标签最多 10 个。");
+        }
+    }
+
+    private boolean removeInvalidSelections() {
+        return removeInvalidSelections(selectedTagIds());
+    }
+
+    private boolean removeInvalidSelections(Collection<UUID> requestedTagIds) {
+        AppSnapshot snapshot = snapshotSource.get();
+        if (snapshot == null) {
+            selectedCategoryId = null;
+            setSelectedCategory(null);
+            setSelectedTags(List.of());
+            return true;
+        }
+        boolean changed = false;
+        if (selectedCategoryId != null) {
+            Category category = snapshot.categoriesById().get(selectedCategoryId);
+            boolean editKeepsOriginal = mode == EntryMode.EDIT
+                    && Objects.equals(selectedCategoryId, editingOriginalCategoryId);
+            if (category == null || !category.scope().supports(currentType())
+                    || (!category.enabled() && !editKeepsOriginal)) {
+                selectedCategoryId = null;
+                setSelectedCategory(null);
+                changed = true;
+            }
+        }
+        List<UUID> currentTags = requestedTagIds == null
+                ? List.of() : List.copyOf(new LinkedHashSet<>(requestedTagIds));
+        Set<UUID> validTags = new LinkedHashSet<>();
+        for (UUID tagId : currentTags) {
+            Tag tag = snapshot.tagsById().get(tagId);
+            boolean editKeepsOriginal = mode == EntryMode.EDIT && editBaseline != null
+                    && editBaseline.tagIds().contains(tagId);
+            if (tag != null && (tag.enabled() || editKeepsOriginal)) {
+                validTags.add(tagId);
+            } else {
+                changed = true;
+            }
+        }
+        if (validTags.size() != currentTags.size()) {
+            rebuildTagOptions(validTags);
+            setSelectedTags(validTags);
+        }
+        if (selectedPaymentMethod != null) {
+            setSelectedPayment(selectedPaymentMethod);
+        }
+        return changed;
+    }
+
+    private void setSelectedCategory(UUID categoryId) {
+        selectedCategoryId = categoryId;
+        updatingType = true;
+        try {
+            if (categoryId == null) {
+                categoryBox.setSelectedItem(null);
+                return;
+            }
+            for (int index = 0; index < categoryBox.getItemCount(); index++) {
+                CategoryChoice choice = categoryBox.getItemAt(index);
+                if (choice.category().id().equals(categoryId)) {
+                    categoryBox.setSelectedIndex(index);
+                    return;
+                }
+            }
+            categoryBox.setSelectedItem(null);
+        } finally {
+            updatingType = false;
+        }
+    }
+
+    private void setSelectedPayment(PaymentMethod paymentMethod) {
+        selectedPaymentMethod = paymentMethod;
+        for (int index = 0; index < paymentBox.getItemCount(); index++) {
+            PaymentChoice choice = paymentBox.getItemAt(index);
+            if (choice.paymentMethod() == paymentMethod) {
+                paymentBox.setSelectedIndex(index);
+                return;
+            }
+        }
+        paymentBox.setSelectedIndex(0);
+    }
+
+    private static PaymentMethod parsePaymentMethodOrNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return PaymentMethod.valueOf(value);
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+
     private void startOperation(String message) {
         busy = true;
         updateControlAvailability();
@@ -527,7 +1098,55 @@ public final class EntryView extends JPanel {
     private void updateControlAvailability() {
         boolean enabled = !busy && !submitting && !cleanupPending;
         setFormEnabled(enabled);
+        saveButton.setEnabled(enabled && presenter != null);
+        manageMetadataButton.setEnabled(enabled && manageMetadataAction != null);
         retryCleanupButton.setEnabled(!busy && cleanupPending);
+    }
+
+    private void setFormEnabled(boolean enabled) {
+        amountField.setEnabled(enabled);
+        dateField.setEnabled(enabled);
+        timeField.setEnabled(enabled);
+        purposeField.setEnabled(enabled);
+        expenseType.setEnabled(enabled);
+        incomeType.setEnabled(enabled);
+        categoryBox.setEnabled(enabled);
+        paymentBox.setEnabled(enabled);
+        noteArea.setEnabled(enabled);
+        validateButton.setEnabled(enabled);
+        for (JCheckBox check : tagChecks.values()) {
+            check.setEnabled(enabled && (check.isSelected()
+                    || selectedTagIds().size() < Bill.MAX_TAGS));
+        }
+    }
+
+    private void clearFieldErrors() {
+        amountError.setText("");
+        dateError.setText("");
+        timeError.setText("");
+        purposeError.setText("");
+        noteError.setText("");
+        categoryError.setText("");
+        tagError.setText("");
+    }
+
+    private void showErrors(EntryDraftValidator.ValidationResult result) {
+        amountError.setText(result.amountError());
+        dateError.setText(result.dateError());
+        timeError.setText(result.timeError());
+        purposeError.setText(result.purposeError());
+        noteError.setText(result.noteError());
+    }
+
+    private void showSelectionErrors(List<FieldError> fieldErrors) {
+        for (FieldError fieldError : fieldErrors) {
+            switch (fieldError.field()) {
+                case "categoryId" -> categoryError.setText(fieldError.message());
+                case "tagIds" -> tagError.setText(fieldError.message());
+                case "note" -> noteError.setText(fieldError.message());
+                default -> { }
+            }
+        }
     }
 
     private void executeBackground(Runnable task, String rejectedMessage) {
@@ -559,19 +1178,6 @@ public final class EntryView extends JPanel {
         operationFinished = Objects.requireNonNull(action, "action");
     }
 
-    private void setFormEnabled(boolean enabled) {
-        for (JComponent control : editableControls) {
-            control.setEnabled(enabled);
-        }
-    }
-
-    private void showErrors(EntryDraftValidator.ValidationResult result) {
-        amountError.setText(result.amountError());
-        dateError.setText(result.dateError());
-        timeError.setText(result.timeError());
-        purposeError.setText(result.purposeError());
-    }
-
     /** Stops background work when the owning window is disposed. */
     public void dispose() {
         backgroundExecutor.shutdownNow();
@@ -591,8 +1197,6 @@ public final class EntryView extends JPanel {
     }
 
     private JComponent typeSelector() {
-        expenseType.addActionListener(event -> keepSingleType(expenseType, incomeType));
-        incomeType.addActionListener(event -> keepSingleType(incomeType, expenseType));
         JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         panel.add(expenseType);
         panel.add(incomeType);
@@ -611,10 +1215,11 @@ public final class EntryView extends JPanel {
         return incomeType.isSelected() ? BillType.INCOME : BillType.EXPENSE;
     }
 
-    private static JComponent placeholder(String text) {
-        JLabel label = new JLabel(text);
-        label.setEnabled(false);
-        return label;
+    private EditBaseline snapshotContent() {
+        return new EditBaseline(amountField.getText().trim(), dateField.getText().trim(),
+                timeField.getText().trim(), purposeField.getText().trim(), currentType(),
+                selectedCategoryId, selectedTagIds(), selectedPaymentMethod,
+                noteArea.getText().trim());
     }
 
     private static JLabel errorLabel() {
@@ -640,6 +1245,63 @@ public final class EntryView extends JPanel {
     private static void requireEventDispatchThread() {
         if (!SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Swing 页面必须在 EDT 上创建和更新。");
+        }
+    }
+
+    private enum EntryMode {
+        NEW,
+        EDIT
+    }
+
+    private record CategoryChoice(Category category) {
+        @Override
+        public String toString() {
+            return category.name() + (category.enabled() ? "" : "（已停用）")
+                    + switch (category.scope()) {
+                        case INCOME -> "（收入）";
+                        case EXPENSE -> "（支出）";
+                        case BOTH -> "（通用）";
+                    };
+        }
+    }
+
+    private record PaymentChoice(String label, PaymentMethod paymentMethod) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    record DraftSnapshot(UUID submissionId, String amount, String date, String time,
+                         String purpose, BillType type, UUID categoryId, List<UUID> tagIds,
+                         String paymentMethod, String note) {
+        DraftSnapshot {
+            tagIds = List.copyOf(tagIds);
+        }
+
+        EntryDraft toEntryDraft() {
+            return new EntryDraft(submissionId, type, amount, date, time, purpose, categoryId,
+                    tagIds, paymentMethod, note);
+        }
+    }
+
+    private record EditBaseline(String amount, String date, String time, String purpose,
+                                BillType type, UUID categoryId, List<UUID> tagIds,
+                                PaymentMethod paymentMethod, String note) {
+        EditBaseline {
+            tagIds = List.copyOf(tagIds);
+        }
+
+        boolean matches(EditBaseline other) {
+            return amount.equals(other.amount)
+                    && date.equals(other.date)
+                    && time.equals(other.time)
+                    && purpose.equals(other.purpose)
+                    && type == other.type
+                    && Objects.equals(categoryId, other.categoryId)
+                    && new LinkedHashSet<>(tagIds).equals(new LinkedHashSet<>(other.tagIds))
+                    && paymentMethod == other.paymentMethod
+                    && note.equals(other.note);
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.starflow;
 
 import com.starflow.application.entry.EntryDraftService;
-import com.starflow.application.entry.UnavailableEntryService;
 import com.starflow.bootstrap.AppClock;
 import com.starflow.bootstrap.AppContext;
 import com.starflow.bootstrap.AppPaths;
@@ -36,8 +35,9 @@ public final class App {
         AppContext context = StarFlowApplication.start(AppClock.systemDefault());
         SwingUtilities.invokeLater(() -> {
             ThemeManager.applySystemTheme();
-            new StarFlowWindow(paths, context, new UnavailableEntryService(),
-                    new EntryDraftService(new JsonEntryDraftStore(paths))).show();
+            new StarFlowWindow(paths, context, null,
+                    new EntryDraftService(new JsonEntryDraftStore(paths)),
+                    null, null, null).show();
         });
     }
 }

@@ -12,6 +12,8 @@ import java.util.function.IntSupplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
+import javax.swing.JButton;
+import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -20,101 +22,126 @@ import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
-import com.starflow.application.entry.EntryService;
+import com.starflow.application.bill.BillService;
+import com.starflow.application.commit.DataChangedListener;
 import com.starflow.application.entry.EntryDraftService;
-import com.starflow.application.entry.UnavailableEntryService;
+import com.starflow.application.metadata.DisabledReferenceReport;
+import com.starflow.application.metadata.MetadataService;
+import com.starflow.application.metadata.MetadataUsageService;
 import com.starflow.bootstrap.AppContext;
 import com.starflow.bootstrap.AppPaths;
+import com.starflow.domain.model.AppSnapshot;
+import com.starflow.domain.model.Bill;
+import com.starflow.ui.bills.BillsView;
+import com.starflow.ui.entry.EntryPresenter;
 import com.starflow.ui.entry.EntryView;
+import com.starflow.ui.metadata.DisabledReferenceBanner;
+import com.starflow.ui.metadata.MetadataSettingsView;
+import com.starflow.ui.metadata.ReferenceCleanupView;
+import com.starflow.ui.navigation.NavigationService;
+import com.starflow.ui.navigation.PageId;
+import com.starflow.ui.navigation.ReturnContext;
 
 public final class StarFlowWindow {
-    private static final String ENTRY_PAGE = "ENTRY";
-
     private final JFrame frame;
     private final CardLayout pageLayout = new CardLayout();
     private final JPanel pages = new JPanel(pageLayout);
+    private final JPanel navigationButtons = new JPanel(new GridLayout(3, 1, 0, 8));
     private final ButtonGroup navigationGroup = new ButtonGroup();
     private final JLabel status = new JLabel("", SwingConstants.CENTER);
+    private final NavigationService navigation = new NavigationService();
     private final EntryView entryView;
+    private final MetadataSettingsView metadataView;
+    private final BillsView billsView;
+    private final DisabledReferenceBanner referenceBanner;
     private final IntSupplier draftActionChooser;
+    private final IntSupplier editActionChooser;
     private final EntryNavigationController navigationController;
-    private final String pageStatus;
-    private String currentPage = ENTRY_PAGE;
+    private final UiDataChangedBridge dataChangedBridge;
+    private final MetadataUsageService usageService;
+    private final BillService billService;
+    private volatile AppSnapshot currentSnapshot;
+    private ReturnContext<BillsView.BillsPageState> editingReturnContext;
+    private JDialog cleanupDialog;
+    private ReferenceCleanupView cleanupView;
     private boolean closePending;
 
     public StarFlowWindow(String dataDirectory, AppContext context) {
-        this(new AppPaths(Path.of(dataDirectory)), context, new UnavailableEntryService(), null, null);
+        this(new AppPaths(Path.of(dataDirectory)), context, null, null, null, null, null, null, null);
     }
 
-    public StarFlowWindow(String dataDirectory, AppContext context, EntryService entryService) {
-        this(new AppPaths(Path.of(dataDirectory)), context, entryService, null, null);
+    public StarFlowWindow(AppPaths paths, AppContext context, EntryPresenter presenter,
+                          EntryDraftService draftService, MetadataService metadataService,
+                          MetadataUsageService usageService, BillService billService) {
+        this(paths, context, presenter, draftService, metadataService, usageService, billService,
+                null, null);
     }
 
-    public StarFlowWindow(AppPaths paths, AppContext context, EntryService entryService,
-                          EntryDraftService draftService) {
-        this(paths, context, entryService, draftService, null);
-    }
-
-    public StarFlowWindow(String dataDirectory, AppContext context, EntryService entryService,
-                          EntryDraftService draftService) {
-        this(new AppPaths(Path.of(dataDirectory)), context, entryService, draftService, null);
-    }
-
-    StarFlowWindow(AppPaths paths, AppContext context, EntryService entryService,
-                   IntSupplier draftActionChooser) {
-        this(paths, context, entryService, null, draftActionChooser);
-    }
-
-    StarFlowWindow(AppPaths paths, AppContext context, EntryService entryService,
-                   EntryDraftService draftService, IntSupplier draftActionChooser) {
+    StarFlowWindow(AppPaths paths, AppContext context, EntryPresenter presenter,
+                   EntryDraftService draftService, MetadataService metadataService,
+                   MetadataUsageService usageService, BillService billService,
+                   IntSupplier draftActionChooser, IntSupplier editActionChooser) {
         requireEventDispatchThread();
+        Objects.requireNonNull(paths, "paths");
         Objects.requireNonNull(context, "context");
+        this.currentSnapshot = context.snapshot();
+        this.usageService = usageService;
+        this.billService = billService;
         this.draftActionChooser = draftActionChooser;
+        this.editActionChooser = editActionChooser;
+        this.dataChangedBridge = new UiDataChangedBridge(this::applySnapshot,
+                currentSnapshot.revision());
+
         frame = new JFrame("星记 StarFlow");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        frame.setMinimumSize(new Dimension(900, 600));
+        frame.setMinimumSize(new Dimension(1000, 640));
 
-        JPanel navigation = new JPanel(new BorderLayout(0, 20));
-        navigation.setBorder(BorderFactory.createEmptyBorder(20, 16, 20, 16));
-        navigation.add(new JLabel("星记 StarFlow"), BorderLayout.NORTH);
-
-        JPanel navigationButtons = new JPanel(new GridLayout(3, 1, 0, 8));
-        entryView = new EntryView(context.clock(), entryService, draftService);
-        navigationController = new EntryNavigationController(entryView, this::draftAction);
+        entryView = new EntryView(context.clock(), this::snapshot, presenter, draftService);
+        entryView.setManageMetadataAction(this::openMetadataSettings);
+        entryView.setSnapshotRefreshAction(this::refreshSnapshotViews);
         entryView.setOperationFinishedAction(this::resumePendingClose);
-        entryView.loadPersistedDraft();
-        addPage(navigationButtons, ENTRY_PAGE, "记一笔", entryView, true);
-        addPage(navigationButtons, "BILLS", "账单详细", placeholder(
-                "统计图表、全年日历和账单列表待接入。"), false);
-        addPage(navigationButtons, "IMPORT", "导入账单", placeholder(
-                "等待确定导入格式；当前不支持导入。"), false);
+        entryView.setEditSavedAction(this::finishEditingBill);
+        entryView.setEntrySavedAction(this::finishNewBill);
+        navigationController = new EntryNavigationController(entryView,
+                this::draftAction, this::editAction);
 
-        JPanel navigationBody = new JPanel(new BorderLayout());
-        navigationBody.add(navigationButtons, BorderLayout.NORTH);
-        navigation.add(navigationBody, BorderLayout.CENTER);
-        navigation.add(new JLabel("AI 建议：功能待完善"), BorderLayout.SOUTH);
+        metadataView = new MetadataSettingsView(this::snapshot, metadataService, usageService,
+                this::backToEntry);
+        billsView = new BillsView(this::snapshot, billService, this::startEditingBill);
+        metadataView.setOperationFinishedAction(this::resumePendingClose);
+        billsView.setOperationFinishedAction(this::resumePendingClose);
+        referenceBanner = new DisabledReferenceBanner(usageService);
+        referenceBanner.setOpenCleanupAction(this::openReferenceCleanup);
 
+        JPanel navigationPanel = navigationPanel();
         JPanel content = new JPanel(new BorderLayout());
-        content.add(navigation, BorderLayout.WEST);
+        content.add(navigationPanel, BorderLayout.WEST);
         content.add(pages, BorderLayout.CENTER);
 
-        pageStatus = "已装配 " + context.snapshot().data().categories().size()
-                + " 个默认分类；用户明确保存的草稿可在下次进入记一笔时恢复。";
-        status.setText(pageStatus);
-        status.setToolTipText("已解析的数据目录（账本尚未加载）：" + paths.dataDirectory());
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(referenceBanner, BorderLayout.NORTH);
+        top.add(content, BorderLayout.CENTER);
+        frame.setContentPane(top);
+
+        addPage(PageId.ENTRY, "记一笔", entryView, true);
+        addPage(PageId.BILLS, "账单详细", billsView, true);
+        addPage(PageId.IMPORT, "导入账单", placeholder(
+                "导入格式、预览和批次结果仍等待 C/A 的服务契约；当前页面不猜测入账。"), true);
+        addPage(PageId.ENTRY_SETTINGS, "分类与标签", metadataView, false);
+
         status.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         content.add(status, BorderLayout.SOUTH);
-
-        frame.setContentPane(content);
-        frame.setSize(1000, 680);
-        frame.setLocationRelativeTo(null);
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent event) {
                 requestClose();
             }
         });
-        pageLayout.show(pages, ENTRY_PAGE);
+        frame.setSize(1120, 720);
+        frame.setLocationRelativeTo(null);
+        showPage(PageId.ENTRY);
+        entryView.loadPersistedDraft();
+        referenceBanner.refresh();
     }
 
     public void show() {
@@ -122,8 +149,25 @@ public final class StarFlowWindow {
         frame.setVisible(true);
     }
 
+    /** A is expected to register this listener when assembling the real application. */
+    public DataChangedListener dataChangedListener() {
+        return dataChangedBridge;
+    }
+
     EntryView entryViewForTest() {
         return entryView;
+    }
+
+    BillsView billsViewForTest() {
+        return billsView;
+    }
+
+    MetadataSettingsView metadataViewForTest() {
+        return metadataView;
+    }
+
+    PageId currentPageForTest() {
+        return navigation.currentPage();
     }
 
     boolean requestCloseForTest() {
@@ -131,70 +175,199 @@ public final class StarFlowWindow {
         return requestClose();
     }
 
-    boolean navigateForTest(String pageId) {
+    boolean navigateForTest(PageId pageId) {
         requireEventDispatchThread();
-        return navigate(pageId);
+        return navigatePrimary(pageId);
     }
 
     boolean isDisplayableForTest() {
         return frame.isDisplayable();
     }
 
-    private void addPage(JPanel navigationButtons, String pageId, String title,
-                         JPanel page, boolean selected) {
-        pages.add(page, pageId);
+    void disposeForTest() {
+        requireEventDispatchThread();
+        disposeWindow();
+    }
 
-        JToggleButton button = new JToggleButton(title, selected);
-        button.addActionListener(event -> navigate(pageId));
+    private JPanel navigationPanel() {
+        JPanel navigation = new JPanel(new BorderLayout(0, 20));
+        navigation.setBorder(BorderFactory.createEmptyBorder(20, 16, 20, 16));
+        navigation.add(new JLabel("星记 StarFlow"), BorderLayout.NORTH);
+        JPanel body = new JPanel(new BorderLayout());
+        body.add(navigationButtons, BorderLayout.NORTH);
+        navigation.add(body, BorderLayout.CENTER);
+        navigation.add(new JLabel("AI 建议：功能待完善"), BorderLayout.SOUTH);
+        return navigation;
+    }
+
+    private void addPage(PageId pageId, String title, JPanel page, boolean primary) {
+        pages.add(page, pageId.name());
+        if (!primary) {
+            return;
+        }
+        JToggleButton button = new JToggleButton(title);
+        button.putClientProperty("pageId", pageId);
+        button.addActionListener(event -> navigatePrimary(pageId));
         navigationGroup.add(button);
         navigationButtons.add(button);
     }
 
-    private boolean navigate(String pageId) {
+    private boolean navigatePrimary(PageId target) {
         requireEventDispatchThread();
-        if (!currentPage.equals(pageId)) {
-            if (ENTRY_PAGE.equals(currentPage)) {
-                EntryNavigationController.LeaveDecision decision = navigationController.requestLeave();
-                switch (decision) {
-                    case PROCEED -> showPage(pageId);
-                    case SAVE -> {
-                        restoreNavigationSelection();
-                        entryView.saveDraft(saved -> {
-                            if (saved) {
-                                showPage(pageId);
-                            }
-                        });
-                    }
-                    case DISCARD -> {
-                        restoreNavigationSelection();
-                        entryView.discardDraft(discarded -> {
-                            if (discarded) {
-                                showPage(pageId);
-                            }
-                        });
-                    }
-                    case CANCEL -> restoreNavigationSelection();
-                    case BUSY -> {
-                        status.setText("草稿或账单正在处理中，请等待完成后再切换页面。");
-                        restoreNavigationSelection();
-                    }
-                    case CLEANUP_REQUIRED -> {
-                        status.setText("账单已保存，但草稿尚未清理；请先重试清理。");
-                        restoreNavigationSelection();
-                    }
-                }
-                return decision == EntryNavigationController.LeaveDecision.PROCEED;
-            }
+        Objects.requireNonNull(target, "target");
+        if (!target.isPrimaryNavigation()) {
+            throw new IllegalArgumentException("主菜单不能打开二级页面：" + target);
         }
-        showPage(pageId);
+        if (navigation.currentPage() == target) {
+            return true;
+        }
+        if (navigation.currentPage() == PageId.ENTRY_SETTINGS && target == PageId.ENTRY) {
+            backToEntry();
+            return true;
+        }
+        if (navigation.currentPage() == PageId.ENTRY
+                || navigation.currentPage() == PageId.ENTRY_SETTINGS) {
+            return prepareEntryLeaveTo(target);
+        }
+        openPrimary(target);
         return true;
     }
 
-    private void showPage(String pageId) {
-        pageLayout.show(pages, pageId);
-        updateStatus(pageId);
-        currentPage = pageId;
+    private boolean prepareEntryLeaveTo(PageId target) {
+        EntryNavigationController.LeaveDecision decision = navigationController.requestLeave();
+        switch (decision) {
+            case PROCEED -> {
+                leaveEntryWithoutPrompt();
+                openPrimary(target);
+            }
+            case SAVE -> {
+                restoreNavigationSelection();
+                entryView.saveDraft(saved -> {
+                    if (saved) {
+                        openPrimary(target);
+                    }
+                });
+            }
+            case DISCARD -> {
+                restoreNavigationSelection();
+                entryView.discardDraft(discarded -> {
+                    if (discarded) {
+                        openPrimary(target);
+                    }
+                });
+            }
+            case DISCARD_EDIT -> {
+                leaveEntryWithoutPrompt();
+                openPrimary(target);
+            }
+            case CANCEL -> restoreNavigationSelection();
+            case BUSY -> {
+                status.setText("草稿或账单正在处理中，请等待完成后再切换页面。");
+                restoreNavigationSelection();
+            }
+            case CLEANUP_REQUIRED -> {
+                status.setText("账单已保存，但草稿尚未清理；请先重试清理。");
+                restoreNavigationSelection();
+            }
+        }
+        return decision == EntryNavigationController.LeaveDecision.PROCEED
+                || decision == EntryNavigationController.LeaveDecision.DISCARD_EDIT;
+    }
+
+    private void openPrimary(PageId target) {
+        ReturnContext<BillsView.BillsPageState> returnContext = editingReturnContext;
+        editingReturnContext = null;
+        navigation.openPrimary(target);
+        if (target == PageId.BILLS) {
+            billsView.refresh();
+            if (returnContext != null) {
+                billsView.restoreReturnContext(returnContext);
+            }
+        }
+        showPage(target);
+    }
+
+    private void leaveEntryWithoutPrompt() {
+        if (entryView.isEditing()) {
+            entryView.abandonEditing();
+        }
+        editingReturnContext = null;
+    }
+
+    private void openMetadataSettings() {
+        requireEventDispatchThread();
+        navigation.openSecondary(PageId.ENTRY_SETTINGS, ReturnContext.page(PageId.ENTRY));
+        metadataView.refresh();
+        showPage(PageId.ENTRY_SETTINGS);
+        status.setText("管理分类和标签；返回后记账表单会完整保留并重新确认失效选项。");
+    }
+
+    private void backToEntry() {
+        ReturnContext<?> restored = navigation.goBack().orElse(null);
+        if (restored == null) {
+            return;
+        }
+        showPage(PageId.ENTRY);
+        entryView.reconcileSelections();
+        metadataView.refresh();
+        referenceBanner.refresh();
+        status.setText("已返回记一笔；完整表单已保留。");
+    }
+
+    private void startEditingBill(Bill bill) {
+        requireEventDispatchThread();
+        editingReturnContext = billsView.captureReturnContext();
+        navigation.openPrimary(PageId.ENTRY);
+        entryView.startEditing(bill, snapshot());
+        showPage(PageId.ENTRY);
+        status.setText("编辑账单；返回账单页时会恢复周期、筛选和列表位置。");
+    }
+
+    private void finishEditingBill(Bill bill) {
+        ReturnContext<BillsView.BillsPageState> context = editingReturnContext;
+        editingReturnContext = null;
+        entryView.abandonEditing();
+        openPrimary(PageId.BILLS);
+        if (context != null) {
+            billsView.restoreReturnContext(context);
+        }
+        billsView.showSavedButNotVisible(bill);
+    }
+
+    private void finishNewBill(Bill bill) {
+        billsView.refresh();
+        metadataView.refresh();
+        referenceBanner.refresh();
+    }
+
+    private void showPage(PageId pageId) {
+        pageLayout.show(pages, pageId.name());
         selectNavigation(pageId);
+        updateStatus(pageId);
+    }
+
+    private void selectNavigation(PageId pageId) {
+        for (var button : java.util.Collections.list(navigationGroup.getElements())) {
+            button.setSelected(button.getClientProperty("pageId") == pageId);
+        }
+    }
+
+    private void restoreNavigationSelection() {
+        selectNavigation(navigation.currentPage());
+    }
+
+    private void updateStatus(PageId pageId) {
+        AppSnapshot snapshot = snapshot();
+        switch (pageId) {
+            case ENTRY -> status.setText("记一笔；分类 " + snapshot.data().categories().size()
+                    + " 个，标签 " + snapshot.data().tags().size()
+                    + " 个。明确保存的草稿可在下次进入时恢复。");
+            case ENTRY_SETTINGS -> status.setText(
+                    "分类与标签管理；真实写入依赖 A 的 MetadataService。");
+            case BILLS -> status.setText(
+                    "账单页外壳；真实查询、排序和金额汇总等待 C 的 QueryService。");
+            case IMPORT -> status.setText("导入页等待格式与导入服务契约。");
+        }
     }
 
     protected int draftAction() {
@@ -203,19 +376,30 @@ public final class StarFlowWindow {
         }
         Object[] options = {"保存", "不保存"};
         return JOptionPane.showOptionDialog(frame,
-                "当前有未完成的记账草稿，是否保存草稿？", "是否保存草稿",
+                "当前有未完成或已保存的记账草稿，是否保存草稿？", "是否保存草稿",
                 JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
                 null, options, options[0]);
     }
 
+    private int editAction() {
+        if (editActionChooser != null) {
+            return editActionChooser.getAsInt();
+        }
+        Object[] options = {"放弃修改", "取消"};
+        return JOptionPane.showOptionDialog(frame,
+                "当前编辑尚未保存，是否放弃修改？", "放弃修改",
+                JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
+                null, options, options[1]);
+    }
+
     private boolean requestClose() {
         requireEventDispatchThread();
-        if (entryView.isBusy()) {
+        if (hasPendingWrite()) {
             if (closePending) {
                 return false;
             }
             closePending = true;
-            status.setText("正在处理草稿或账单；操作完成后将继续关闭流程。");
+            status.setText("正在处理写入或草稿；操作完成后将继续关闭流程。");
             return false;
         }
         if (entryView.hasUnresolvedDraftCleanup()) {
@@ -224,7 +408,7 @@ public final class StarFlowWindow {
         }
         EntryNavigationController.LeaveDecision decision = navigationController.requestLeave();
         switch (decision) {
-            case PROCEED -> disposeWindow();
+            case PROCEED, DISCARD_EDIT -> disposeWindow();
             case SAVE -> entryView.saveDraft(saved -> {
                 if (saved) {
                     disposeWindow();
@@ -239,7 +423,15 @@ public final class StarFlowWindow {
             case BUSY -> status.setText("草稿或账单正在处理中，请稍后再退出。");
             case CLEANUP_REQUIRED -> status.setText("账单已保存，但草稿尚未清理；请先重试清理后再退出。");
         }
-        return decision == EntryNavigationController.LeaveDecision.PROCEED;
+        return decision == EntryNavigationController.LeaveDecision.PROCEED
+                || decision == EntryNavigationController.LeaveDecision.DISCARD_EDIT;
+    }
+
+    private boolean hasPendingWrite() {
+        return entryView.isBusy()
+                || metadataView.hasPendingWrite()
+                || billsView.hasPendingWrite()
+                || cleanupView != null && cleanupView.hasPendingWrite();
     }
 
     private void resumePendingClose() {
@@ -253,44 +445,93 @@ public final class StarFlowWindow {
 
     private void disposeWindow() {
         closePending = false;
+        disposeReferenceCleanupResources();
         entryView.dispose();
+        metadataView.dispose();
+        billsView.dispose();
         frame.dispose();
     }
 
-    private void restoreNavigationSelection() {
-        for (var button : java.util.Collections.list(navigationGroup.getElements())) {
-            button.setSelected(currentPageLabelMatches(button.getText()));
+    private void openReferenceCleanup(DisabledReferenceReport report) {
+        requireEventDispatchThread();
+        disposeReferenceCleanupResources();
+        ReferenceCleanupView view = new ReferenceCleanupView(
+                this::snapshot, usageService, billService);
+        view.setCompletedAction(this::refreshSnapshotViews);
+        view.setOperationFinishedAction(this::resumePendingClose);
+        cleanupView = view;
+        JDialog dialog = new JDialog(frame, "失效引用清理", false);
+        cleanupDialog = dialog;
+        dialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        dialog.setLayout(new BorderLayout());
+        dialog.add(view, BorderLayout.CENTER);
+        JButton close = new JButton("关闭");
+        close.addActionListener(event -> {
+            if (view.requestClose()) {
+                disposeReferenceCleanupResources();
+            }
+        });
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.add(view.report().isEmpty() ? new JLabel("没有待清理项。")
+                : new JLabel("受影响账单 " + report.affectedBillCount() + " 笔"),
+                BorderLayout.WEST);
+        footer.add(close, BorderLayout.EAST);
+        dialog.add(footer, BorderLayout.SOUTH);
+        dialog.setSize(920, 620);
+        dialog.setLocationRelativeTo(frame);
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                if (view.requestClose()) {
+                    disposeReferenceCleanupResources();
+                }
+            }
+
+            @Override
+            public void windowClosed(WindowEvent event) {
+                if (cleanupDialog == dialog) {
+                    disposeReferenceCleanupResources();
+                }
+            }
+        });
+        dialog.setVisible(true);
+    }
+
+    private void disposeReferenceCleanupResources() {
+        JDialog dialog = cleanupDialog;
+        ReferenceCleanupView view = cleanupView;
+        cleanupDialog = null;
+        cleanupView = null;
+        if (dialog != null) {
+            dialog.dispose();
+        }
+        if (view != null) {
+            view.dispose();
         }
     }
 
-    private void selectNavigation(String pageId) {
-        for (var button : java.util.Collections.list(navigationGroup.getElements())) {
-            boolean selected = switch (pageId) {
-                case ENTRY_PAGE -> "记一笔".equals(button.getText());
-                case "BILLS" -> "账单详细".equals(button.getText());
-                case "IMPORT" -> "导入账单".equals(button.getText());
-                default -> false;
-            };
-            button.setSelected(selected);
+    private void applySnapshot(AppSnapshot snapshot) {
+        requireEventDispatchThread();
+        Objects.requireNonNull(snapshot, "snapshot");
+        if (snapshot.revision() < currentSnapshot.revision()) {
+            return;
         }
+        currentSnapshot = snapshot;
+        refreshSnapshotViews();
+        status.setText("数据已刷新到 revision " + snapshot.revision()
+                + "；分类、标签和账单视图已同步。");
     }
 
-    private boolean currentPageLabelMatches(String label) {
-        return switch (currentPage) {
-            case ENTRY_PAGE -> "记一笔".equals(label);
-            case "BILLS" -> "账单详细".equals(label);
-            case "IMPORT" -> "导入账单".equals(label);
-            default -> false;
-        };
+    private void refreshSnapshotViews() {
+        requireEventDispatchThread();
+        entryView.reconcileSelections();
+        metadataView.refresh();
+        billsView.refresh();
+        referenceBanner.refresh();
     }
 
-    private void updateStatus(String pageId) {
-        switch (pageId) {
-            case ENTRY_PAGE -> status.setText(pageStatus);
-            case "BILLS" -> status.setText("账单详细页面待统计与查询服务接入。");
-            case "IMPORT" -> status.setText("导入页面待格式规则确认；当前无导入能力。");
-            default -> throw new IllegalArgumentException("未知页面：" + pageId);
-        }
+    private AppSnapshot snapshot() {
+        return currentSnapshot;
     }
 
     private static JPanel placeholder(String description) {

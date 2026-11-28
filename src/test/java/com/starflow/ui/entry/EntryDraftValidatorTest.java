@@ -119,4 +119,23 @@ class EntryDraftValidatorTest {
         assertFalse(result.isValid());
         assertFalse(result.purposeError().isEmpty());
     }
+
+    @Test
+    void acceptsNoteWithFiveHundredCodePoints() {
+        String note = "备".repeat(500);
+        EntryDraftValidator.ValidationResult result = EntryDraftValidator.validate(
+                "12", "2026-11-19", "", "午餐", note, FIXED_CLOCK);
+
+        assertTrue(result.isValid());
+    }
+
+    @Test
+    void rejectsNoteLongerThanFiveHundredCodePoints() {
+        String note = "备".repeat(501);
+        EntryDraftValidator.ValidationResult result = EntryDraftValidator.validate(
+                "12", "2026-11-19", "", "午餐", note, FIXED_CLOCK);
+
+        assertFalse(result.isValid());
+        assertFalse(result.noteError().isEmpty());
+    }
 }

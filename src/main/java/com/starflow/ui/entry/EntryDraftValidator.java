@@ -20,6 +20,11 @@ public final class EntryDraftValidator {
 
     public static ValidationResult validate(String amount, String date, String time,
                                             String purpose, Clock clock) {
+        return validate(amount, date, time, purpose, "", clock);
+    }
+
+    public static ValidationResult validate(String amount, String date, String time,
+                                            String purpose, String note, Clock clock) {
         ValidationResult.Builder result = new ValidationResult.Builder();
 
         try {
@@ -52,6 +57,11 @@ public final class EntryDraftValidator {
             result.purposeError("用途最多 100 个字符。");
         }
 
+        String trimmedNote = note == null ? "" : note.strip();
+        if (trimmedNote.codePointCount(0, trimmedNote.length()) > 500) {
+            result.noteError("备注最多 500 个字符。");
+        }
+
         return result.build();
     }
 
@@ -61,23 +71,25 @@ public final class EntryDraftValidator {
         String dateError = "";
         String timeError = "";
         String purposeError = "";
+        String noteError = "";
         for (var fieldError : failure.fieldErrors()) {
             switch (fieldError.field()) {
                 case "amount", "amountCent" -> amountError = fieldError.message();
                 case "occurredAt", "date" -> dateError = fieldError.message();
                 case "time", "timePrecision" -> timeError = fieldError.message();
                 case "merchantOrPurpose", "purpose" -> purposeError = fieldError.message();
+                case "note" -> noteError = fieldError.message();
                 default -> { }
             }
         }
-        return new ValidationResult(amountError, dateError, timeError, purposeError);
+        return new ValidationResult(amountError, dateError, timeError, purposeError, noteError);
     }
 
     public record ValidationResult(String amountError, String dateError,
-                                   String timeError, String purposeError) {
+                                   String timeError, String purposeError, String noteError) {
         public boolean isValid() {
             return amountError.isEmpty() && dateError.isEmpty()
-                    && timeError.isEmpty() && purposeError.isEmpty();
+                    && timeError.isEmpty() && purposeError.isEmpty() && noteError.isEmpty();
         }
 
         private static final class Builder {
@@ -85,6 +97,7 @@ public final class EntryDraftValidator {
             private String dateError = "";
             private String timeError = "";
             private String purposeError = "";
+            private String noteError = "";
 
             private void amountError(String message) {
                 amountError = message;
@@ -102,8 +115,13 @@ public final class EntryDraftValidator {
                 purposeError = message;
             }
 
+            private void noteError(String message) {
+                noteError = message;
+            }
+
             private ValidationResult build() {
-                return new ValidationResult(amountError, dateError, timeError, purposeError);
+                return new ValidationResult(amountError, dateError, timeError, purposeError,
+                        noteError);
             }
         }
     }
