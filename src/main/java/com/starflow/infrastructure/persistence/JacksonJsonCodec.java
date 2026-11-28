@@ -90,7 +90,7 @@ public final class JacksonJsonCodec implements JsonCodec {
     }
 
     private static BillJson toJson(Bill value) {
-        return new BillJson(value.id(), value.amountCent(), value.type(), value.occurredAt(),
+        return new BillJson(value.id(), value.submissionId(), value.amountCent(), value.type(), value.occurredAt(),
                 value.timePrecision(), value.merchantOrPurpose(), value.categoryId(), value.tagIds(),
                 value.paymentMethod(), value.note(), value.source(), value.importBatchId(),
                 value.dedupKey(), value.createdAt(), value.updatedAt());
@@ -98,13 +98,13 @@ public final class JacksonJsonCodec implements JsonCodec {
 
     private static CategoryJson toJson(Category value) {
         return new CategoryJson(value.id(), value.name(), value.scope(), value.iconKey(),
-                value.colorHex(), value.enabled(), value.builtIn(), value.sortOrder(),
+                value.colorHex(), value.enabled(), value.builtIn(),
                 value.createdAt(), value.updatedAt());
     }
 
     private static TagJson toJson(Tag value) {
         return new TagJson(value.id(), value.name(), value.colorHex(), value.enabled(),
-                value.sortOrder(), value.createdAt(), value.updatedAt());
+                value.createdAt(), value.updatedAt());
     }
 
     private static ImportBatchJson toJson(ImportBatch value) {
@@ -115,7 +115,8 @@ public final class JacksonJsonCodec implements JsonCodec {
 
     private static SettingsJson toJson(Settings value) {
         return new SettingsJson(value.lastViewMode(), value.lastSelectedDate(),
-                value.lastCalendarMetric(), value.lastCategoryId(), value.lastTagIds());
+                value.lastCalendarMetric(), value.lastCategoryId(), value.lastTagIds(),
+                value.defaultIncomeCategoryId(), value.defaultExpenseCategoryId());
     }
 
     private static AppData toDomain(AppDataJson value) {
@@ -138,6 +139,7 @@ public final class JacksonJsonCodec implements JsonCodec {
     private static Bill toDomain(BillJson value) {
         requirePresent(value, "bill");
         requirePresent(value.id(), "bill.id");
+        requirePresent(value.submissionId(), "bill.submissionId");
         requirePresent(value.amountCent(), "bill.amountCent");
         requirePresent(value.type(), "bill.type");
         requirePresent(value.occurredAt(), "bill.occurredAt");
@@ -151,7 +153,7 @@ public final class JacksonJsonCodec implements JsonCodec {
 
         requirePresent(value.createdAt(), "bill.createdAt");
         requirePresent(value.updatedAt(), "bill.updatedAt");
-        return new Bill(value.id(), value.amountCent(), value.type(), value.occurredAt(),
+        return new Bill(value.id(), value.submissionId(), value.amountCent(), value.type(), value.occurredAt(),
                 value.timePrecision(), value.merchantOrPurpose(), value.categoryId(), value.tagIds(),
                 value.paymentMethod(), value.note(), value.source(), value.importBatchId(),
                 value.dedupKey(), value.createdAt(), value.updatedAt());
@@ -166,11 +168,10 @@ public final class JacksonJsonCodec implements JsonCodec {
         requirePresent(value.colorHex(), "category.colorHex");
         requirePresent(value.enabled(), "category.enabled");
         requirePresent(value.builtIn(), "category.builtIn");
-        requirePresent(value.sortOrder(), "category.sortOrder");
         requirePresent(value.createdAt(), "category.createdAt");
         requirePresent(value.updatedAt(), "category.updatedAt");
         return new Category(value.id(), value.name(), value.scope(), value.iconKey(),
-                value.colorHex(), value.enabled(), value.builtIn(), value.sortOrder(),
+                value.colorHex(), value.enabled(), value.builtIn(),
                 value.createdAt(), value.updatedAt());
     }
 
@@ -180,11 +181,10 @@ public final class JacksonJsonCodec implements JsonCodec {
         requirePresent(value.name(), "tag.name");
         requirePresent(value.colorHex(), "tag.colorHex");
         requirePresent(value.enabled(), "tag.enabled");
-        requirePresent(value.sortOrder(), "tag.sortOrder");
         requirePresent(value.createdAt(), "tag.createdAt");
         requirePresent(value.updatedAt(), "tag.updatedAt");
         return new Tag(value.id(), value.name(), value.colorHex(), value.enabled(),
-                value.sortOrder(), value.createdAt(), value.updatedAt());
+                value.createdAt(), value.updatedAt());
     }
 
     private static ImportBatch toDomain(ImportBatchJson value) {
@@ -211,8 +211,11 @@ public final class JacksonJsonCodec implements JsonCodec {
         requirePresent(value.lastSelectedDate(), "settings.lastSelectedDate");
         requirePresent(value.lastCalendarMetric(), "settings.lastCalendarMetric");
         requirePresent(value.lastTagIds(), "settings.lastTagIds");
+        requirePresent(value.defaultIncomeCategoryId(), "settings.defaultIncomeCategoryId");
+        requirePresent(value.defaultExpenseCategoryId(), "settings.defaultExpenseCategoryId");
         return new Settings(value.lastViewMode(), value.lastSelectedDate(),
-                value.lastCalendarMetric(), value.lastCategoryId(), value.lastTagIds());
+                value.lastCalendarMetric(), value.lastCategoryId(), value.lastTagIds(),
+                value.defaultIncomeCategoryId(), value.defaultExpenseCategoryId());
     }
 
     private static <T, R> List<R> transformList(List<T> values, Function<T, R> mapper, String field) {

@@ -26,14 +26,16 @@ class JacksonJsonCodecTest {
 
     @Test
     void roundTripsAllEntitiesAndEscapedText() {
-        Bill bill = new Bill(UUID.fromString("44444444-4444-4444-8444-444444444444"), 2850,
+        Bill bill = new Bill(UUID.fromString("44444444-4444-4444-8444-444444444444"), UUID.randomUUID(), 2850,
                 BillType.EXPENSE, LocalDateTime.of(2026, 11, 18, 12, 10), TimePrecision.SECOND,
                 "午餐 \\ 引号 \" 换行\n第二行", DomainFixtures.category().id(), List.of(DomainFixtures.tag().id()),
                 PaymentMethod.WECHAT, "备注\n\\\"", BillSource.MANUAL, null, null,
                 DomainFixtures.NOW, DomainFixtures.NOW);
         Settings settings = new Settings(DomainFixtures.settings().lastViewMode(),
                 DomainFixtures.settings().lastSelectedDate(), DomainFixtures.settings().lastCalendarMetric(),
-                DomainFixtures.category().id(), List.of(DomainFixtures.tag().id()));
+                DomainFixtures.category().id(), List.of(DomainFixtures.tag().id()),
+                DomainFixtures.settings().defaultIncomeCategoryId(),
+                DomainFixtures.settings().defaultExpenseCategoryId());
         AppData original = DomainFixtures.appData(DomainFixtures.category(), List.of(bill),
                 List.of(DomainFixtures.tag()), List.of(DomainFixtures.batch()), settings);
 
@@ -53,6 +55,21 @@ class JacksonJsonCodecTest {
         assertTrue(json.contains("\"scope\":\"EXPENSE\""));
         assertFalse(json.contains("saved_at"));
         assertFalse(json.contains("2026-11-19T04:00:00Z"));
+    }
+
+    @Test
+    void writesDev07FieldsAndRejectsMissingSubmissionId() {
+        AppData data = DomainFixtures.appData(DomainFixtures.category(), List.of(DomainFixtures.bill()),
+                List.of(DomainFixtures.tag()), List.of(), DomainFixtures.settings());
+        String json = codec.serialize(data);
+
+        assertTrue(json.contains("\"submissionId\""));
+        assertTrue(json.contains("\"defaultIncomeCategoryId\""));
+        assertTrue(json.contains("\"defaultExpenseCategoryId\""));
+        assertFalse(json.contains("sortOrder"));
+
+        String withoutSubmissionId = json.replaceFirst("\"submissionId\":\"[^\"]+\",", "");
+        assertThrows(IllegalArgumentException.class, () -> codec.deserialize(withoutSubmissionId));
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.starflow.domain.enums.TimePrecision;
 
 record BillJson(
         @JsonProperty(value = "id", required = true) UUID id,
+        @JsonProperty(value = "submissionId", required = true) UUID submissionId,
         @JsonProperty(value = "amountCent", required = true) Long amountCent,
         @JsonProperty(value = "type", required = true) BillType type,
         @JsonProperty(value = "occurredAt", required = true) LocalDateTime occurredAt,

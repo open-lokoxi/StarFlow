@@ -31,17 +31,22 @@ public final class DomainFixtures {
 
     public static Category category() {
         return new Category(UUID.fromString("11111111-1111-4111-8111-111111111111"),
-                "餐饮", CategoryScope.EXPENSE, "utensils", "#B97559", true, false, 0, NOW, NOW);
+                "餐饮", CategoryScope.EXPENSE, "utensils", "#B97559", true, false, NOW, NOW);
     }
 
     public static Category incomeCategory() {
         return new Category(UUID.fromString("11111111-1111-4111-8111-111111111112"),
-                "工资", CategoryScope.INCOME, "wallet", "#4D8061", true, false, 0, NOW, NOW);
+                "工资", CategoryScope.INCOME, "wallet", "#4D8061", true, false, NOW, NOW);
+    }
+
+    public static Category defaultCategory() {
+        return new Category(UUID.fromString("11111111-1111-4111-8111-111111111113"),
+                "默认分类", CategoryScope.BOTH, "inbox", "#777777", true, true, NOW, NOW);
     }
 
     public static Tag tag() {
         return new Tag(UUID.fromString("22222222-2222-4222-8222-222222222222"),
-                "校园生活", "#65846A", true, 0, NOW, NOW);
+                "校园生活", "#65846A", true, NOW, NOW);
     }
 
     public static Bill bill() {
@@ -50,7 +55,7 @@ public final class DomainFixtures {
     }
 
     public static Bill bill(UUID id, UUID categoryId, LocalDateTime occurredAt) {
-        return new Bill(id, 2850L, BillType.EXPENSE, occurredAt, TimePrecision.SECOND,
+        return new Bill(id, UUID.randomUUID(), 2850L, BillType.EXPENSE, occurredAt, TimePrecision.SECOND,
                 "校园午餐", categoryId, List.of(tag().id()), PaymentMethod.WECHAT, "与同学用餐",
                 BillSource.MANUAL, null, null, NOW, NOW);
     }
@@ -63,12 +68,13 @@ public final class DomainFixtures {
 
     public static AppData appData(Category category, List<Bill> bills, List<Tag> tags,
                                   List<ImportBatch> batches, Settings settings) {
-        return new AppData(AppData.CURRENT_SCHEMA_VERSION, NOW, bills, List.of(category), tags,
+        return new AppData(AppData.CURRENT_SCHEMA_VERSION, NOW, bills,
+                List.of(defaultCategory(), category), tags,
                 batches, settings);
     }
 
     public static Settings settings() {
-        return Settings.defaults(NOW.toLocalDate());
+        return Settings.defaults(NOW.toLocalDate(), defaultCategory().id());
     }
 
     public static Clock fixedClockAt(LocalDateTime dateTime) {

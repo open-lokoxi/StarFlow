@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -330,6 +331,29 @@ class EntryViewDraftRetentionTest {
         pressBillSave(view);
 
         assertEquals(BillType.INCOME, submitted.get().type());
+    }
+
+    @Test
+    void restoredDraftSubmissionIdIsReusedForSubmit() {
+        UUID submissionId = UUID.randomUUID();
+        InMemoryDraftStore store = new InMemoryDraftStore();
+        store.draft = new EntryDraft(submissionId, BillType.EXPENSE, "12.30", "2026-11-19",
+                "08:30:00", "lunch", UUID.randomUUID(), java.util.List.of(), "CASH", "note");
+        AtomicReference<EntryDraft> submitted = new AtomicReference<>();
+        EntryService capturingService = draft -> {
+            submitted.set(draft);
+            return new Result.Success<>(new EntryService.EntrySubmission("bill-1"));
+        };
+        EntryView view = newView(capturingService, store);
+        onEventDispatchThread(() -> {
+            view.loadPersistedDraft();
+            return null;
+        });
+        waitUntil(() -> !onEventDispatchThread(view::isBusy));
+
+        pressBillSave(view);
+
+        assertEquals(submissionId, submitted.get().submissionId());
     }
 
     @Test

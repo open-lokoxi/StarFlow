@@ -1,11 +1,11 @@
 package com.starflow;
 
 import com.starflow.application.entry.EntryDraftService;
-import com.starflow.application.entry.UnavailableEntryService;
 import com.starflow.bootstrap.AppClock;
 import com.starflow.bootstrap.AppContext;
 import com.starflow.bootstrap.AppPaths;
 import com.starflow.bootstrap.StarFlowApplication;
+import com.starflow.bootstrap.StartupException;
 import com.starflow.infrastructure.persistence.JsonEntryDraftStore;
 import com.starflow.ui.StarFlowWindow;
 import com.starflow.ui.theme.ThemeManager;
@@ -20,7 +20,7 @@ public final class App {
         if (args.length == 1 && "--help".equals(args[0])) {
             System.out.println("StarFlow / 星记：Swing 导航骨架");
             System.out.println("用法：java -jar starflow-0.1.0-SNAPSHOT.jar [--data-dir=<绝对路径>]");
-            System.out.println("默认目录：%LOCALAPPDATA%/StarFlow；当前未加载真实账本，明确保存的草稿单独写入 draft.json。");
+            System.out.println("默认目录：%LOCALAPPDATA%/StarFlow；启动时加载真实账本，明确保存的草稿单独写入 draft.json。");
             return;
         }
 
@@ -33,10 +33,18 @@ public final class App {
             return;
         }
 
-        AppContext context = StarFlowApplication.start(AppClock.systemDefault());
+        AppContext context;
+        try {
+            context = StarFlowApplication.start(paths, AppClock.systemDefault());
+        } catch (StartupException exception) {
+            System.err.println("账本启动失败[" + exception.code() + "]：" + exception.getMessage());
+            System.exit(3);
+            return;
+        }
+        AppContext appContext = context;
         SwingUtilities.invokeLater(() -> {
             ThemeManager.applySystemTheme();
-            new StarFlowWindow(paths, context, new UnavailableEntryService(),
+            new StarFlowWindow(paths, appContext, appContext.entryService(),
                     new EntryDraftService(new JsonEntryDraftStore(paths))).show();
         });
     }

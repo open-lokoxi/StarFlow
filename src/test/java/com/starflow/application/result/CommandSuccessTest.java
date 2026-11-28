@@ -39,4 +39,13 @@ class CommandSuccessTest {
         warnings.add(new NotificationFailure(0, new IllegalStateException("late")));
         assertTrue(result.warnings().isEmpty());
     }
+
+    @Test
+    void allowsNullValueForVoidCommands() {
+        CommandSuccess<Void> result = CommandSuccess.committed(null, 2, List.of());
+
+        assertEquals(null, result.value());
+        assertEquals(2, result.revision());
+        assertTrue(result.committed());
+    }
 }

@@ -36,7 +36,7 @@ class AppSnapshotTest {
         assertThrows(DomainValidationException.class, () -> new AppSnapshot(0,
                 DomainFixtures.appData(DomainFixtures.category(), List.of(bill), List.of(), List.of(),
                         DomainFixtures.settings())));
-        Bill missingTag = new Bill(DomainFixtures.bill().id(), 100, BillType.EXPENSE,
+        Bill missingTag = new Bill(DomainFixtures.bill().id(), UUID.randomUUID(), 100, BillType.EXPENSE,
                 LocalDateTime.of(2026, 11, 18, 12, 0), DomainFixtures.bill().timePrecision(), "午餐",
                 categoryId, List.of(UUID.randomUUID()), null, "", DomainFixtures.bill().source(), null,
                 null, DomainFixtures.NOW, DomainFixtures.NOW);
@@ -44,7 +44,7 @@ class AppSnapshotTest {
                 DomainFixtures.appData(DomainFixtures.category(), List.of(missingTag), List.of(), List.of(),
                         DomainFixtures.settings())));
         Category duplicateCategory = new Category(categoryId, "交通", DomainFixtures.category().scope(),
-                null, "#65846A", true, false, 1, DomainFixtures.NOW, DomainFixtures.NOW);
+                null, "#65846A", true, false, DomainFixtures.NOW, DomainFixtures.NOW);
         assertThrows(DomainValidationException.class, () -> new AppSnapshot(0,
                 new AppData(AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
                         List.of(DomainFixtures.category(), duplicateCategory), List.of(), List.of(),
@@ -52,15 +52,28 @@ class AppSnapshotTest {
     }
 
     @Test
+    void rejectsDuplicateSubmissionIds() {
+        Bill first = DomainFixtures.bill();
+        Bill second = new Bill(UUID.randomUUID(), first.submissionId(), first.amountCent(), first.type(),
+                first.occurredAt(), first.timePrecision(), first.merchantOrPurpose(), first.categoryId(),
+                first.tagIds(), first.paymentMethod(), first.note(), first.source(), first.importBatchId(),
+                first.dedupKey(), first.createdAt(), first.updatedAt());
+
+        assertThrows(DomainValidationException.class, () -> new AppSnapshot(0,
+                DomainFixtures.appData(DomainFixtures.category(), List.of(first, second),
+                        List.of(DomainFixtures.tag()), List.of(), DomainFixtures.settings())));
+    }
+
+    @Test
     void rejectsIncompatibleCategoryAndMissingImportBatch() {
-        Bill income = new Bill(UUID.randomUUID(), 100, BillType.INCOME,
+        Bill income = new Bill(UUID.randomUUID(), UUID.randomUUID(), 100, BillType.INCOME,
                 LocalDateTime.of(2026, 11, 18, 12, 0), DomainFixtures.bill().timePrecision(), "工资",
                 DomainFixtures.category().id(), List.of(), null, "", DomainFixtures.bill().source(),
                 null, null, DomainFixtures.NOW, DomainFixtures.NOW);
         assertThrows(DomainValidationException.class, () -> new AppSnapshot(0,
                 DomainFixtures.appData(DomainFixtures.category(), List.of(income), List.of(), List.of(),
                         DomainFixtures.settings())));
-        Bill imported = new Bill(UUID.randomUUID(), 100, BillType.EXPENSE,
+        Bill imported = new Bill(UUID.randomUUID(), UUID.randomUUID(), 100, BillType.EXPENSE,
                 LocalDateTime.of(2026, 11, 18, 12, 0), DomainFixtures.bill().timePrecision(), "午餐",
                 DomainFixtures.category().id(), List.of(), null, "", com.starflow.domain.enums.BillSource.ALIPAY,
                 DomainFixtures.batch().id(), null, DomainFixtures.NOW, DomainFixtures.NOW);
@@ -73,15 +86,15 @@ class AppSnapshotTest {
     void rejectsDuplicateCategoryAndTagNamesIgnoringLatinCase() {
         Category first = DomainFixtures.category();
         Category duplicate = new Category(UUID.randomUUID(), first.name(), first.scope(), null,
-                "#65846A", true, false, 1, DomainFixtures.NOW, DomainFixtures.NOW);
+                "#65846A", true, false, DomainFixtures.NOW, DomainFixtures.NOW);
         assertThrows(DomainValidationException.class, () -> new AppData(AppData.CURRENT_SCHEMA_VERSION,
                 DomainFixtures.NOW, List.of(), List.of(first, duplicate), List.of(),
                 List.of(), DomainFixtures.settings()));
 
         Tag firstTag = DomainFixtures.tag();
-        Tag duplicateTag = new Tag(UUID.randomUUID(), "Campus", "#65846A", true, 0,
+        Tag duplicateTag = new Tag(UUID.randomUUID(), "Campus", "#65846A", true,
                 DomainFixtures.NOW, DomainFixtures.NOW);
-        Tag sameTag = new Tag(UUID.randomUUID(), "campus", "#65846A", true, 1,
+        Tag sameTag = new Tag(UUID.randomUUID(), "campus", "#65846A", true,
                 DomainFixtures.NOW, DomainFixtures.NOW);
         assertThrows(DomainValidationException.class, () -> new AppData(AppData.CURRENT_SCHEMA_VERSION,
                 DomainFixtures.NOW, List.of(), List.of(DomainFixtures.category()),
@@ -101,13 +114,13 @@ class AppSnapshotTest {
     void defaultFactoryProducesSnapshotCompatibleData() {
         AppData defaults = com.starflow.bootstrap.DefaultAppDataFactory.create(DomainFixtures.CLOCK);
         AppSnapshot snapshot = new AppSnapshot(0, defaults, DomainFixtures.CLOCK);
-        assertEquals(9, snapshot.categoriesById().size());
+        assertEquals(10, snapshot.categoriesById().size());
         assertTrue(snapshot.data().bills().isEmpty());
     }
     @Test
     void rejectsBillWhenImportBatchPlatformDiffersFromSource() {
         ImportBatch batch = DomainFixtures.batch();
-        Bill imported = new Bill(UUID.randomUUID(), 100, BillType.EXPENSE,
+        Bill imported = new Bill(UUID.randomUUID(), UUID.randomUUID(), 100, BillType.EXPENSE,
                 LocalDateTime.of(2026, 11, 18, 12, 0), com.starflow.domain.enums.TimePrecision.SECOND, "午餐",
                 DomainFixtures.category().id(), List.of(), null, "",
                 com.starflow.domain.enums.BillSource.WECHAT, batch.id(), null,
@@ -119,7 +132,9 @@ class AppSnapshotTest {
     @Test
     void cleansOnlyInvalidPreferenceReferences() {
         Settings settings = new Settings(ViewMode.WEEK, DomainFixtures.NOW.toLocalDate(),
-                CalendarMetric.TOTAL, UUID.randomUUID(), List.of(DomainFixtures.tag().id(), UUID.randomUUID()));
+                CalendarMetric.TOTAL, UUID.randomUUID(), List.of(DomainFixtures.tag().id(), UUID.randomUUID()),
+                DomainFixtures.settings().defaultIncomeCategoryId(),
+                DomainFixtures.settings().defaultExpenseCategoryId());
         AppSnapshot snapshot = new AppSnapshot(1, DomainFixtures.appData(DomainFixtures.category(), List.of(),
                 List.of(DomainFixtures.tag()), List.of(), settings));
         AppData cleaned = snapshot.cleanedPreferences();
