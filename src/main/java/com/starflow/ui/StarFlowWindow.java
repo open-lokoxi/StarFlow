@@ -20,11 +20,14 @@ import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
-import com.starflow.application.entry.EntryService;
+import com.starflow.application.commit.DataChanged;
+import com.starflow.application.commit.DataChangedListener;
 import com.starflow.application.entry.EntryDraftService;
+import com.starflow.application.entry.EntryService;
 import com.starflow.application.entry.UnavailableEntryService;
 import com.starflow.bootstrap.AppContext;
 import com.starflow.bootstrap.AppPaths;
+import com.starflow.domain.model.AppSnapshot;
 import com.starflow.ui.entry.EntryView;
 
 public final class StarFlowWindow {
@@ -38,9 +41,12 @@ public final class StarFlowWindow {
     private final EntryView entryView;
     private final IntSupplier draftActionChooser;
     private final EntryNavigationController navigationController;
-    private final String pageStatus;
+    private final SwingDataChangedDispatcher dataChangedDispatcher;
+    private AppSnapshot currentSnapshot;
     private String currentPage = ENTRY_PAGE;
     private boolean closePending;
+    private boolean disposed;
+    private Runnable windowDisposedAction = () -> { };
 
     public StarFlowWindow(String dataDirectory, AppContext context) {
         this(new AppPaths(Path.of(dataDirectory)), context, new UnavailableEntryService(), null, null);
@@ -70,6 +76,8 @@ public final class StarFlowWindow {
         requireEventDispatchThread();
         Objects.requireNonNull(context, "context");
         this.draftActionChooser = draftActionChooser;
+        dataChangedDispatcher = new SwingDataChangedDispatcher(this::applyDataChanged);
+        currentSnapshot = context.snapshot();
         frame = new JFrame("星记 StarFlow");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.setMinimumSize(new Dimension(900, 600));
@@ -98,10 +106,8 @@ public final class StarFlowWindow {
         content.add(navigation, BorderLayout.WEST);
         content.add(pages, BorderLayout.CENTER);
 
-        pageStatus = "已装配 " + context.snapshot().data().categories().size()
-                + " 个默认分类；用户明确保存的草稿可在下次进入记一笔时恢复。";
-        status.setText(pageStatus);
-        status.setToolTipText("已解析的数据目录（账本尚未加载）：" + paths.dataDirectory());
+        status.setText(entryPageStatus(currentSnapshot));
+        status.setToolTipText("当前数据目录：" + paths.dataDirectory());
         status.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         content.add(status, BorderLayout.SOUTH);
 
@@ -120,6 +126,25 @@ public final class StarFlowWindow {
     public void show() {
         requireEventDispatchThread();
         frame.setVisible(true);
+    }
+
+    /**
+     * 返回窗口长期使用的数据变更监听器。调用方负责注册，并在窗口销毁时注销。
+     */
+    public DataChangedListener dataChangedListener() {
+        requireEventDispatchThread();
+        return dataChangedDispatcher;
+    }
+
+    /**
+     * 设置受控销毁时的清理动作。动作在 EDT 分发器停用后、页面与窗口资源释放前执行。
+     */
+    public void setWindowDisposedAction(Runnable action) {
+        requireEventDispatchThread();
+        if (disposed) {
+            throw new IllegalStateException("窗口已销毁，不能继续设置清理动作。");
+        }
+        windowDisposedAction = Objects.requireNonNull(action, "action");
     }
 
     EntryView entryViewForTest() {
@@ -252,9 +277,18 @@ public final class StarFlowWindow {
     }
 
     private void disposeWindow() {
+        if (disposed) {
+            return;
+        }
         closePending = false;
-        entryView.dispose();
-        frame.dispose();
+        disposed = true;
+        dataChangedDispatcher.dispose();
+        try {
+            windowDisposedAction.run();
+        } finally {
+            entryView.dispose();
+            frame.dispose();
+        }
     }
 
     private void restoreNavigationSelection() {
@@ -286,11 +320,28 @@ public final class StarFlowWindow {
 
     private void updateStatus(String pageId) {
         switch (pageId) {
-            case ENTRY_PAGE -> status.setText(pageStatus);
-            case "BILLS" -> status.setText("账单详细页面待统计与查询服务接入。");
-            case "IMPORT" -> status.setText("导入页面待格式规则确认；当前无导入能力。");
+            case ENTRY_PAGE -> status.setText(entryPageStatus(currentSnapshot));
+            case "BILLS" -> status.setText("账单详细页面待统计与查询服务接入；当前账本 revision "
+                    + currentSnapshot.revision() + "。");
+            case "IMPORT" -> status.setText("导入页面待格式规则确认；当前无导入能力。当前账本 revision "
+                    + currentSnapshot.revision() + "。");
             default -> throw new IllegalArgumentException("未知页面：" + pageId);
         }
+    }
+
+    private void applyDataChanged(DataChanged event) {
+        requireEventDispatchThread();
+        if (disposed || event.newRevision() <= currentSnapshot.revision()) {
+            return;
+        }
+        currentSnapshot = event.snapshot();
+        updateStatus(currentPage);
+    }
+
+    private static String entryPageStatus(AppSnapshot snapshot) {
+        return "已装配 " + snapshot.data().categories().size()
+                + " 个分类；用户明确保存的草稿可在下次进入记一笔时恢复。当前账本 revision "
+                + snapshot.revision() + "。";
     }
 
     private static JPanel placeholder(String description) {

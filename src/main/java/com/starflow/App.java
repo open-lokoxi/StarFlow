@@ -1,5 +1,6 @@
 package com.starflow;
 
+import com.starflow.application.commit.DataChangedListener;
 import com.starflow.application.entry.EntryDraftService;
 import com.starflow.bootstrap.AppClock;
 import com.starflow.bootstrap.AppContext;
@@ -44,8 +45,13 @@ public final class App {
         AppContext appContext = context;
         SwingUtilities.invokeLater(() -> {
             ThemeManager.applySystemTheme();
-            new StarFlowWindow(paths, appContext, appContext.entryService(),
-                    new EntryDraftService(new JsonEntryDraftStore(paths))).show();
+            StarFlowWindow window = new StarFlowWindow(paths, appContext, appContext.entryService(),
+                    new EntryDraftService(new JsonEntryDraftStore(paths)));
+            DataChangedListener dataChangedListener = window.dataChangedListener();
+            window.setWindowDisposedAction(
+                    () -> appContext.commitCoordinator().removeListener(dataChangedListener));
+            appContext.commitCoordinator().addListener(dataChangedListener);
+            window.show();
         });
     }
 }
