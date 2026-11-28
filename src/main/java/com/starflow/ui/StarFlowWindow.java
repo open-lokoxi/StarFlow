@@ -98,10 +98,10 @@ public final class StarFlowWindow {
         content.add(navigation, BorderLayout.WEST);
         content.add(pages, BorderLayout.CENTER);
 
-        pageStatus = "已加载 " + context.snapshotStore().current().data().categories().size()
-                + " 个分类；用户明确保存的草稿可在下次进入记一笔时恢复。";
+        pageStatus = "已装配 " + context.snapshot().data().categories().size()
+                + " 个默认分类；用户明确保存的草稿可在下次进入记一笔时恢复。";
         status.setText(pageStatus);
-        status.setToolTipText("已加载的账本数据目录：" + paths.dataDirectory());
+        status.setToolTipText("已解析的数据目录（账本尚未加载）：" + paths.dataDirectory());
         status.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         content.add(status, BorderLayout.SOUTH);
 

@@ -64,4 +64,8 @@ public record AppPaths(Path dataDirectory) {
     public Path backupTempFile() {
         return dataDirectory.resolve("data.json.bak.tmp");
     }
+
+    public Path recoveryDirectory() {
+        return dataDirectory.resolve("recovery");
+    }
 }

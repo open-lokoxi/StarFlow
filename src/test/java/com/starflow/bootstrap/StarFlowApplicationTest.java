@@ -89,6 +89,18 @@ class StarFlowApplicationTest {
     }
 
     @Test
+    void startupRefusesToInitializeOverRecoveryEvidence() throws Exception {
+        AppPaths paths = new AppPaths(directory);
+        Files.createDirectories(paths.recoveryDirectory());
+
+        StartupException exception = assertThrows(StartupException.class,
+                () -> StarFlowApplication.start(paths, DomainFixtures.CLOCK));
+
+        assertEquals(ErrorCode.STORAGE_READ_FAILED, exception.code());
+        assertFalse(Files.exists(paths.dataFile()));
+    }
+
+    @Test
     void corruptMainIsNotOverwrittenOrAutoRecovered() throws Exception {
         AppPaths paths = new AppPaths(directory);
         StarFlowApplication.start(paths, DomainFixtures.CLOCK);

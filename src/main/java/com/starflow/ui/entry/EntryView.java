@@ -8,7 +8,6 @@ import java.awt.Insets;
 import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -64,9 +63,6 @@ public final class EntryView extends JPanel {
 
     private String savedDate = "";
     private BillType savedType = BillType.EXPENSE;
-    private UUID submissionId = UUID.randomUUID();
-    private UUID categoryId;
-    private List<UUID> tagIds = List.of();
     private boolean persistedDraftPresent;
     private boolean draftLoadFailed;
     private boolean cleanupPending;
@@ -134,15 +130,13 @@ public final class EntryView extends JPanel {
 
     DraftSnapshot snapshotDraft() {
         requireEventDispatchThread();
-        return new DraftSnapshot(submissionId, amountField.getText(), dateField.getText(),
-                timeField.getText(), purposeField.getText(), currentType(), categoryId, tagIds,
-                paymentMethodField.getText(), noteArea.getText());
+        return new DraftSnapshot(amountField.getText(), dateField.getText(), timeField.getText(),
+                purposeField.getText(), currentType(), paymentMethodField.getText(), noteArea.getText());
     }
 
     void restoreDraft(DraftSnapshot draft) {
         requireEventDispatchThread();
         Objects.requireNonNull(draft, "draft");
-        submissionId = draft.submissionId();
         amountField.setText(draft.amount());
         dateField.setText(draft.date());
         timeField.setText(draft.time());
@@ -152,8 +146,6 @@ public final class EntryView extends JPanel {
         incomeType.setSelected(!expense);
         paymentMethodField.setText(draft.paymentMethod());
         noteArea.setText(draft.note());
-        categoryId = draft.categoryId();
-        tagIds = List.copyOf(draft.tagIds());
         persistedDraftPresent = true;
         status.setText("草稿已恢复；尚未写入账本。");
     }
@@ -250,12 +242,10 @@ public final class EntryView extends JPanel {
         return saveButton.isEnabled();
     }
 
-    record DraftSnapshot(UUID submissionId, String amount, String date, String time, String purpose,
-                         BillType type, UUID categoryId, List<UUID> tagIds,
-                         String paymentMethod, String note) {
+    record DraftSnapshot(String amount, String date, String time, String purpose,
+                         BillType type, String paymentMethod, String note) {
         EntryDraft toEntryDraft() {
-            return new EntryDraft(submissionId, type, amount, date, time, purpose, categoryId,
-                    tagIds, paymentMethod, note);
+            return new EntryDraft(type, amount, date, time, purpose, paymentMethod, note);
         }
     }
 
@@ -273,7 +263,7 @@ public final class EntryView extends JPanel {
         JLabel title = new JLabel("记一笔");
         title.setFont(title.getFont().deriveFont(title.getFont().getSize2D() + 8));
         header.add(title, BorderLayout.NORTH);
-        header.add(new JLabel("手动记账草稿；分类和标签选择待页面接入。"), BorderLayout.CENTER);
+        header.add(new JLabel("手动记账草稿；账单服务待接入。"), BorderLayout.CENTER);
         return header;
     }
 
@@ -303,7 +293,7 @@ public final class EntryView extends JPanel {
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         JButton manageMetadata = new JButton("管理分类和标签");
         manageMetadata.setEnabled(false);
-        manageMetadata.setToolTipText("分类/标签管理页面待接入。");
+        manageMetadata.setToolTipText("分类/标签管理将在元数据服务接入后开放。");
         actions.add(manageMetadata);
         actions.add(validateButton);
         actions.add(saveButton);
@@ -374,9 +364,8 @@ public final class EntryView extends JPanel {
             status.setText("草稿读取失败：" + failure.getMessage() + " 当前页面为空。");
         } else if (draft != null) {
             draftLoadFailed = false;
-            restoreDraft(new DraftSnapshot(draft.submissionId(), draft.amount(), draft.date(),
-                    draft.time(), draft.purpose(), draft.type(), draft.categoryId(), draft.tagIds(),
-                    draft.paymentMethod(), draft.note()));
+            restoreDraft(new DraftSnapshot(draft.amount(), draft.date(), draft.time(),
+                    draft.purpose(), draft.type(), draft.paymentMethod(), draft.note()));
             status.setText("已恢复上次明确保存的草稿；草稿尚未成为账单。");
         } else {
             persistedDraftPresent = false;
@@ -451,9 +440,8 @@ public final class EntryView extends JPanel {
     }
 
     private EntryDraft currentEntryDraft() {
-        return new EntryDraft(submissionId, currentType(), amountField.getText().trim(),
-                dateField.getText().trim(), timeField.getText().trim(),
-                purposeField.getText().trim(), categoryId, tagIds,
+        return new EntryDraft(currentType(), amountField.getText().trim(), dateField.getText().trim(),
+                timeField.getText().trim(), purposeField.getText().trim(),
                 paymentMethodField.getText().trim(), noteArea.getText().trim());
     }
 
@@ -468,9 +456,6 @@ public final class EntryView extends JPanel {
         incomeType.setSelected(false);
         savedDate = "";
         savedType = BillType.EXPENSE;
-        submissionId = UUID.randomUUID();
-        categoryId = null;
-        tagIds = List.of();
         amountError.setText("");
         dateError.setText("");
         timeError.setText("");
@@ -487,9 +472,6 @@ public final class EntryView extends JPanel {
         noteArea.setText("");
         savedDate = date;
         savedType = type;
-        submissionId = UUID.randomUUID();
-        categoryId = null;
-        tagIds = List.of();
         amountError.setText("");
         dateError.setText("");
         timeError.setText("");

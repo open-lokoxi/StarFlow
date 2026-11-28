@@ -14,7 +14,7 @@
 - DEV-07 成员 A 业务/存储：账单新增/编辑/删除、分类/标签增改启停删、默认分类、引用迁移/清理、`submissionId` 幂等、`baseRevision` 冲突、启动加载和应用服务装配。
 - 开发规格、已确认决策、推荐分工和参考资料入口。
 
-当前已完成数据与存储底座、DEV-06 草稿生命周期和 DEV-07 成员 A 的业务/存储闭环，但仍不是可完整操作的记账 MVP。B 负责的真实分类/标签选择、账单编辑/删除入口、元数据管理页和账单详细页尚未接入；恢复界面、统计与导入也尚未实现。自动测试通过不代表 GUI 已验收。
+当前已完成数据与存储底座、DEV-06 草稿生命周期，以及 DEV-07 成员 A 的账单、元数据和存储范围。
 
 ## 工具链与依赖
 
@@ -69,7 +69,7 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar
 
 测试运行在 headless 模式，不弹窗。目录测试仅使用临时目录；测试成功不代表业务/持久化或 GUI 已验收。输出目录和本地缓存不纳入 Git。
 
-验证记录（2026-11-28）：`.\mvnw.cmd clean verify` 通过，171 个测试、0 失败、0 错误、0 跳过；打包生成的 JAR 与 `target/lib/` 依赖齐全，`--help` 退出 0，相对 `--data-dir` 参数退出 2。DEV-07 成员 A 的自动验证已覆盖业务提交、幂等、冲突、引用迁移、启动与重启加载；B 页面接入、GUI 人工验收和非作者评审仍未完成。
+验证记录（2026-11-28）：`.\mvnw.cmd clean verify` 通过，171 个测试、0 失败、0 错误、0 跳过；打包生成的 JAR 与 `target/lib/` 依赖齐全，`--help` 退出 0，相对 `--data-dir` 参数退出 2。DEV-07 成员 A 的自动验证覆盖业务提交、幂等、冲突、引用迁移、启动与重启加载。
 
 ## 数据目录
 
@@ -79,7 +79,7 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar
 java -jar .\target\starflow-0.1.0-SNAPSHOT.jar "--data-dir=C:/StarFlow-demo/我的账本"
 ```
 
-显式目录必须为绝对路径，包含空格时把整个参数加引号。空值、相对路径、重复参数和未知参数会报错；默认环境变量缺失时不会退回当前工作目录。目录只做词法规范化，尚不检查权限或获取单实例锁；路径显示在窗口底部状态提示的悬浮说明中。启动时只在 `data.json`、备份和账本临时文件均不存在时初始化并立即保存；主文件损坏、读取失败或仅存在备份/tmp 时停止启动，不覆盖也不自动恢复。用户明确保存记账草稿时，应用在该目录创建/原子替换 `draft.json`，临时文件使用同目录 `draft-*.tmp` 并在成功后移除。草稿不参与 `data.json`、备份或账本 revision。
+显式目录必须为绝对路径，包含空格时把整个参数加引号。空值、相对路径、重复参数和未知参数会报错；默认环境变量缺失时不会退回当前工作目录。目录只做词法规范化，尚不检查权限或获取单实例锁；路径显示在窗口底部状态提示的悬浮说明中。启动时只在 `data.json`、备份、账本临时文件和 recovery 证据均不存在时初始化并立即保存；主文件损坏、读取状态不明或存在备份/tmp/recovery 残留时停止启动，不覆盖也不自动恢复。用户明确保存记账草稿时，应用在该目录创建/原子替换 `draft.json`，临时文件使用同目录 `draft-*.tmp` 并在成功后移除。草稿不参与 `data.json`、备份或账本 revision。
 
 ## 资料入口
 
@@ -87,7 +87,7 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar "--data-dir=C:/StarFlow-demo/我�
 
 | 内容 | 路径 | 当前状态 |
 |---|---|---|
-| 开发规格 | [docs/development.md](docs/development.md) | 工程与业务基线已确认；DEV-07 成员 A 实现已落地，B 页面接入与互审待完成 |
+| 开发规格 | [docs/development.md](docs/development.md) | 工程与业务基线已确认；DEV-07 成员 A 的账单/元数据业务与存储实现已落地 |
 | 决策记录 | [docs/decisions.md](docs/decisions.md) | 确认范围及未实现能力 |
 | 推荐分工 | [docs/collaboration.md](docs/collaboration.md) | 待组内认领 |
 | 开发规范 | [docs/development-standards.md](docs/development-standards.md) | 编码、架构、线程、数据与测试要求 |

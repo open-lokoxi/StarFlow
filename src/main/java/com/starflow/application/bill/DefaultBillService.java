@@ -42,25 +42,28 @@ public final class DefaultBillService implements BillService {
     }
 
     @Override
-    public synchronized Result<CommandSuccess<Bill>> create(CreateBillCommand command) {
+    public Result<CommandSuccess<Bill>> create(CreateBillCommand command) {
         Objects.requireNonNull(command, "command");
-        AppSnapshot current = snapshotStore.current();
-        Bill existing = findBySubmissionId(current, command.submissionId());
-        if (existing != null) {
-            return idempotentOrConflict(existing, command, current.revision());
-        }
-
-        Result<CommitSuccess> commit = coordinator.commit(snapshot -> {
-            Bill raced = findBySubmissionId(snapshot, command.submissionId());
-            if (raced != null) {
-                throw CommandRejectedException.field(ErrorCode.SUBMISSION_CONFLICT, "submissionId",
-                        "该提交已存在且内容不一致，请保留当前草稿。");
+        // Serialize check-and-commit across every service sharing this snapshot store.
+        synchronized (snapshotStore) {
+            AppSnapshot current = snapshotStore.current();
+            Bill existing = findBySubmissionId(current, command.submissionId());
+            if (existing != null) {
+                return idempotentOrConflict(existing, command, current.revision());
             }
-            validateNewReferences(snapshot, command);
-            Bill bill = toNewBill(command);
-            return withBills(snapshot.data(), append(snapshot.data().bills(), bill));
-        });
-        return mapCreatedBillCommit(commit, command.submissionId());
+
+            Result<CommitSuccess> commit = coordinator.commit(snapshot -> {
+                Bill raced = findBySubmissionId(snapshot, command.submissionId());
+                if (raced != null) {
+                    throw CommandRejectedException.field(ErrorCode.SUBMISSION_CONFLICT, "submissionId",
+                            "该提交已存在且内容不一致，请保留当前草稿。");
+                }
+                validateNewReferences(snapshot, command);
+                Bill bill = toNewBill(command);
+                return withBills(snapshot.data(), append(snapshot.data().bills(), bill));
+            });
+            return mapCreatedBillCommit(commit, command.submissionId());
+        }
     }
 
     @Override

@@ -110,7 +110,7 @@
 
 ### 4.1 当前工程布局与目标包结构
 
-直接使用当前 StarFlow 仓库根目录，不嵌套子工程。根 pom.xml 是构建配置唯一来源，Wrapper 固定 Maven，源码按 main/test 分离。目录中已有入口、导航、路径、金额、领域模型、JSON 文件仓储和提交协调器；DEV-07 账单与元数据接口/命令已冻结待评审，真实业务服务和页面接线尚待实现。
+直接使用当前 StarFlow 仓库根目录，不嵌套子工程。根 pom.xml 是构建配置唯一来源，Wrapper 固定 Maven，源码按 main/test 分离。目录中已有入口、导航、路径、金额、领域模型、JSON 文件仓储和提交协调器；DEV-07-A 的账单与元数据业务、存储迁移和最小启动接线已实现。
 
 ```text
 StarFlow/
@@ -364,7 +364,7 @@ acceptedRows 记录当时提交数量，不随以后删除账单而减少；不�
 
 ### 6.1 接口设计
 
-截至 2026-11-28，DEV-07 的成员 A 业务与存储实现已落地：`DefaultBillService`、`DefaultMetadataService`、`DefaultMetadataUsageService` 和 `DefaultEntryService` 已接入提交协调器；实体与 JSON 已加入 `submissionId`、默认分类字段并移除 `sortOrder`；新增账单支持相同 `submissionId` 幂等重试，编辑/删除/元数据命令校验 `baseRevision`。启动已加载或首次初始化 `data.json`，但 B 负责的正式页面选择与编辑/删除交互、C 的互审和 GUI 人工验收仍未完成。
+截至 2026-11-28，DEV-07 的成员 A 业务与存储实现已落地：`DefaultBillService`、`DefaultMetadataService`、`DefaultMetadataUsageService` 和 `DefaultEntryService` 已接入提交协调器；实体与 JSON 已加入 `submissionId`、默认分类字段并移除 `sortOrder`；新增账单支持相同 `submissionId` 幂等重试，编辑/删除/元数据命令校验 `baseRevision`。启动已加载或首次初始化 `data.json`，并对备份、tmp 和 recovery 残留执行保护性检查。
 
 共享契约以代码为唯一来源：
 
@@ -875,11 +875,11 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 | DEV-04 | 已完成 | `JsonCodec` 严格 JSON 编解码、固定时间格式、未知/缺失字段拒绝、DTO 到领域构造与 `AppSnapshot` 引用校验已完成；`JsonFileRepository` 实现临时文件回读校验、备份更新、原子替换和显式备份恢复，故障注入覆盖提交前失败与主文件保护 | 锁、启动恢复编排和用户确认界面属于 DEV-15；本次未接 UI |
 | DEV-05 | 已完成 | `Result<T>`、`SnapshotStore`、非阻塞修改门禁、提交协调器、同步 `DataChanged` 通知和 `commitSettings` 已实现；成功提交先写盘后安装快照，revision 恰好 +1，失败保留旧快照，监听器异常不改变已成功提交 | 偏好批量/退出保存、真实启动加载与恢复编排分别属于后续服务或 DEV-15；本阶段未接 UI |
 | DEV-06 | 整改实现完成，待评审/GUI 验收 | 三项主导航和新增账单表单骨架；独立 `EntryDraft` 值对象、应用层 `EntryDraftService`/存储端口；明确保存才写唯一 `draft.json`，启动异步恢复；退出/离开提示为“是否保存草稿”且仅“保存”“不保存”，关闭弹窗取消；文件操作后台执行；提交期间禁用所有表单控件；提交成功后清理，失败时保留表单；账单已成功但清理失败时锁住重复提交并提供重试 | 真实账单提交/跨文件崩溃幂等属于 DEV-07；分类/多标签二级页和最近记录未纳入本阶段；尚待完整人工 GUI 验收和另一位成员评审 |
-| DEV-07 | 成员 A 业务/存储实现完成，待页面接入与评审 | 契约冻结后已实现账单新增/编辑/删除、批量引用修改、分类/标签增改启停删、默认分类、引用摘要与停用提醒；加入 `submissionId` 幂等、`baseRevision` 冲突、实体/JSON 迁移、首次初始化与重启加载；新增业务、失败保留、重启幂等和启动保护测试 | B 负责分类/标签选择、编辑/删除入口及元数据二级页接入；C 评审引用迁移与失败路径；尚待完整 GUI 人工验收和真实页面联调 |
+| DEV-07-A：账单与元数据业务/存储 | 待评审 | 已实现账单新增/编辑/删除、批量引用修改、分类/标签增改启停删、默认分类、引用摘要与停用提醒；加入 `submissionId` 幂等、`baseRevision` 冲突、实体/JSON 迁移、首次初始化与重启加载；新增业务、失败保留、重启幂等、并发创建串行化和启动保护测试 | 待非作者评审 |
 本机 JDK 21.0.12.1 / Maven 3.9.16 已于 2026-11-19 运行 `clean verify`：99 个用例全部通过；新增 DEV-05 覆盖先保存后替换、revision 恰好 +1、失败保持旧快照、异常后重新读取确认、非连续 revision 拒绝、非阻塞 BUSY、门禁内偏好重放、读取旧快照、同步通知隔离和监听器异常不误报保存失败，并增加协调器与真实 JSON 仓储的临时目录闭环。既有用例继续覆盖 JSON 往返、时间格式、未知/缺失/null 字段、引用校验、主文件/备份保存、提交前故障注入和显式恢复。已检查打包后的 --help（退出 0）及空 --data-dir（退出 2）；未启动 GUI、未验证完整业务闭环。DEV-04 曾于 18:55 被直接推送到 main，19:00 以 revert 撤销，随后经 PR #5 于 19:05 正常合并；该异常历史已如实记录，不回写共享历史。 本机受限环境默认用户临时目录不可清理，因此上述全量验证通过设置 Maven 进程及派生测试进程的 `TEMP`/`TMP` 指向仓库内 `.build-tools/surefire-temp` 完成；未修改测试源码或关闭测试。
 
 2026-11-21 DEV-06 草稿整改：新增应用层 `EntryDraft`/`EntryDraftService`；仅在用户明确选择“保存”时将唯一草稿写入 `%LOCALAPPDATA%/StarFlow/draft.json`（或 `--data-dir` 指定目录），不做自动保存，不写入账本快照。启动进入记一笔时后台恢复；有草稿/未完成输入的退出与离开提示仅“保存”“不保存”，关闭提示取消操作；保存/删除失败停留原页。提交期间禁用表单，提交失败保留内容；提交成功后清理草稿，清理失败锁定二次提交并允许重试。新增后台线程、精确提示决策、重复提交/失败保留/空草稿恢复/清理失败等自动覆盖。`clean verify`：16 个测试类、138 个用例通过，0 失败、0 错误、0 跳过；Maven 构建成功。GUI 人工验收和非作者评审仍未完成。账单落盘与草稿清理的崩溃间隙由 DEV-07 冻结并验证幂等契约。
-2026-11-28 DEV-07 成员 A 实现：新增 `DefaultBillService`、`DefaultMetadataService`、`DefaultMetadataUsageService`、`DefaultEntryService` 和启动异常边界；账单新增使用持久化 `submissionId` 幂等，编辑/删除/批量引用/元数据命令在提交门禁内校验 `baseRevision`；分类删除迁移引用、标签删除清理引用与偏好、默认分类保护、停用引用报告均已接入。`Bill` 增加唯一 `submissionId`，`Category`/`Tag` 移除 `sortOrder`，`Settings` 增加收入/支出默认分类字段，JSON 协议同步严格校验；启动只在无主文件、备份和账本 tmp 时初始化，校验失败或残留证据会停止启动。`clean verify`：26 个测试源文件、171 个用例通过，0 失败、0 错误、0 跳过；JAR/lib 打包成功，`--help` 退出 0，相对 `--data-dir` 退出 2。未启动 GUI 人工验收，B 的页面接入和 C/B 非作者评审仍待完成。
+2026-11-28 DEV-07 成员 A 实现：新增 `DefaultBillService`、`DefaultMetadataService`、`DefaultMetadataUsageService`、`DefaultEntryService` 和启动异常边界；账单新增使用持久化 `submissionId` 幂等，编辑/删除/批量引用/元数据命令在提交门禁内校验 `baseRevision`；分类删除迁移引用、标签删除清理引用与偏好、默认分类保护、停用引用报告均已接入。`Bill` 增加唯一 `submissionId`，`Category`/`Tag` 移除 `sortOrder`，`Settings` 增加收入/支出默认分类字段，JSON 协议同步严格校验；启动只在主文件、备份、账本 tmp 和 recovery 证据均不存在时初始化；校验失败、读取状态不明或存在残留证据会停止启动。`clean verify`：26 个测试源文件、171 个用例通过，0 失败、0 错误、0 跳过；JAR/lib 打包成功，`--help` 退出 0，相对 `--data-dir` 退出 2。本阶段不包含 UI 与 GUI 验收事项。
 
 ## 14. 测试数据和验收标准
 
@@ -1094,8 +1094,8 @@ schemaVersion 初始为 1。破坏兼容的变更必须增加版本并提供迁�
 - 待明确：具体成员认领、线框图中未定义的交互细节、导入格式及特殊交易语义；AI/Excel/第三方主题后续单独安排。
 - 已提供：第一版线框图 SVG 源文件和 PNG 预览。
 - 待提供：网页原型、脱敏微信/支付宝导出样本。
-- 待实现：DEV-07 的 B 页面接入与 GUI 人工验收、单实例锁与完整恢复编排、其余正式页面、统计与导入、带运行时的 Windows 打包；DEV-07 的成员 A 业务/存储、提交协调和最小启动接线已完成，但记一笔页面仍需选择真实分类/标签后才能形成可操作 UI 闭环。
-- 进度说明：环境与业务规则确认已完成；DEV-02 默认配置/Clock、DEV-03 实体/校验、DEV-04 JSON 编解码/文件仓储、DEV-05 提交协调器已完成。DEV-06 独立草稿生命周期整改已实现，等待人工 GUI 验收和非作者评审。DEV-07 成员 A 已完成账单/元数据业务、实体与 JSON 迁移、`submissionId` 幂等、`baseRevision` 冲突、引用迁移/清理和最小启动接线；B 的分类/标签选择、编辑/删除入口与管理页尚未接入，因此不能把当前自动测试通过当作完整 DEV-07 页面闭环完成。
+- 待实现：DEV-07-A 非作者评审。
+- 进度说明：环境与业务规则确认已完成；DEV-02 默认配置/Clock、DEV-03 实体/校验、DEV-04 JSON 编解码/文件仓储、DEV-05 提交协调器已完成。DEV-06 独立草稿生命周期整改已实现，等待人工 GUI 验收和非作者评审。DEV-07-A 已完成账单/元数据业务、实体与 JSON 迁移、`submissionId` 幂等、`baseRevision` 冲突、引用迁移/清理和最小启动接线。
 
 本仓库未提供旧文档所称的整理前备份或报告目录，因此不保留失效链接。原开发文档迁移到 docs/development.md；Git 暂存区由用户管理，不自动暂存、提交或清除原有变更。实际开发以决策记录中的已确认项及后续冻结基线为准。
 

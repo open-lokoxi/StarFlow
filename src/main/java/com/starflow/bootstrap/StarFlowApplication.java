@@ -2,6 +2,7 @@ package com.starflow.bootstrap;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
@@ -58,12 +59,12 @@ public final class StarFlowApplication {
     }
 
     private static AppData loadOrInitialize(AppPaths paths, JsonFileRepository repository, Clock clock) {
-        boolean mainExists = Files.exists(paths.dataFile());
+        boolean mainExists = pathExists(paths.dataFile());
         if (!mainExists) {
-            if (Files.exists(paths.backupFile()) || Files.exists(paths.mainTempFile())
-                    || Files.exists(paths.backupTempFile())) {
+            if (pathExists(paths.backupFile()) || pathExists(paths.mainTempFile())
+                    || pathExists(paths.backupTempFile()) || pathExists(paths.recoveryDirectory())) {
                 throw new StartupException(ErrorCode.STORAGE_READ_FAILED,
-                        "主账本缺失且存在备份或临时文件，已停止初始化以保护数据。");
+                        "主账本缺失且存在备份、临时文件或恢复证据，已停止初始化以保护数据。");
             }
             AppData initial = DefaultAppDataFactory.create(clock);
             try {
@@ -88,6 +89,20 @@ public final class StarFlowApplication {
             return result.data();
         } catch (StorageException exception) {
             throw new StartupException(mapStorageCode(exception), exception.getMessage(), exception);
+        }
+    }
+
+    private static boolean pathExists(Path path) {
+        try {
+            boolean exists = Files.exists(path);
+            if (!exists && !Files.notExists(path)) {
+                throw new StartupException(ErrorCode.STORAGE_READ_FAILED,
+                        "无法确认账本文件状态，已停止启动。");
+            }
+            return exists;
+        } catch (SecurityException exception) {
+            throw new StartupException(ErrorCode.STORAGE_READ_FAILED,
+                    "无法访问账本目录，已停止启动。", exception);
         }
     }
 
