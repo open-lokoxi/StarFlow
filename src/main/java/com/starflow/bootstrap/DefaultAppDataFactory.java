@@ -2,6 +2,7 @@ package com.starflow.bootstrap;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -30,7 +31,7 @@ public final class DefaultAppDataFactory {
         if (clock == null) {
             throw new IllegalArgumentException("clock 不能为空。");
         }
-        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
         List<Category> categories = new ArrayList<>();
         addCategories(categories, EXPENSE_NAMES, EXPENSE_ICONS, EXPENSE_COLORS,
                 CategoryScope.EXPENSE, 0, now);

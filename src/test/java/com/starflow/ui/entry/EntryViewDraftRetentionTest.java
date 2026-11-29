@@ -479,8 +479,6 @@ class EntryViewDraftRetentionTest {
         setValidDraft(view);
 
         pressBillSave(view);
-        Thread.sleep(100);
-
         assertEquals(1, service.createCalls.get());
         assertEquals("12.30", onEventDispatchThread(
                 () -> EntryViewTestSupport.textField(view, 0).getText()));

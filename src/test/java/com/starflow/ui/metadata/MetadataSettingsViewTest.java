@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.AbstractButton;
@@ -48,6 +50,7 @@ import com.starflow.support.DomainFixtures;
 import com.starflow.ui.UiState;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MetadataSettingsViewTest {
@@ -199,6 +202,32 @@ class MetadataSettingsViewTest {
     }
 
     @Test
+    void blocksBackNavigationWhileMetadataWriteIsPending() throws Exception {
+        AppSnapshot snapshot = new AppSnapshot(2, new AppData(
+                AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
+                List.of(DomainFixtures.category(), DomainFixtures.defaultCategory()),
+                List.of(), List.of(), DomainFixtures.settings()), DomainFixtures.CLOCK);
+        BlockingMetadataService service = new BlockingMetadataService();
+        MetadataSettingsView view = onEdt(() -> new MetadataSettingsView(
+                () -> snapshot, service, null, () -> { }));
+
+        onEdt(() -> {
+            view.submitCategoryCreationForTest("新分类", CategoryScope.EXPENSE, "#777777");
+            return null;
+        });
+        assertTrue(service.started.await(5, TimeUnit.SECONDS));
+        assertFalse(onEdt(() -> button(view, "返回").isEnabled()));
+
+        service.release.countDown();
+        waitUntil(() -> !onEdt(view::hasPendingWrite));
+        assertTrue(onEdt(() -> button(view, "返回").isEnabled()));
+        onEdt(() -> {
+            view.dispose();
+            return null;
+        });
+    }
+
+    @Test
     void blankCategoryNameStaysOnPageWithValidationFeedback() {
         AppSnapshot snapshot = new AppSnapshot(2, new AppData(
                 AppData.CURRENT_SCHEMA_VERSION, DomainFixtures.NOW, List.of(),
@@ -252,13 +281,13 @@ class MetadataSettingsViewTest {
         });
     }
 
-    private static Category category(String name, int sortOrder) {
+    private static Category category(String name, int ignoredOrder) {
         return new Category(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)), name,
                 CategoryScope.EXPENSE, "icon", "#777777", true, false,
                 DomainFixtures.NOW, DomainFixtures.NOW);
     }
 
-    private static Tag tag(String name, int sortOrder) {
+    private static Tag tag(String name, int ignoredOrder) {
         return new Tag(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)), name,
                 "#65846A", true, DomainFixtures.NOW, DomainFixtures.NOW);
     }
@@ -340,6 +369,67 @@ class MetadataSettingsViewTest {
         }
     }
 
+    private static final class BlockingMetadataService implements MetadataService {
+        private final CountDownLatch started = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+
+        @Override
+        public Result<CommandSuccess<Category>> createCategory(CreateCategoryCommand command) {
+            started.countDown();
+            try {
+                if (!release.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("test did not release metadata write");
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("metadata write interrupted", exception);
+            }
+            return Result.Failure.of(ErrorCode.STORAGE_WRITE_FAILED, "test write failure");
+        }
+
+        @Override
+        public Result<CommandSuccess<Category>> updateCategory(UpdateCategoryCommand command) {
+            return Result.Failure.of(ErrorCode.INTERNAL_ERROR, "not used");
+        }
+
+        @Override
+        public Result<CommandSuccess<Category>> setCategoryEnabled(
+                SetCategoryEnabledCommand command) {
+            return Result.Failure.of(ErrorCode.INTERNAL_ERROR, "not used");
+        }
+
+        @Override
+        public Result<CommandSuccess<Void>> deleteCategory(DeleteCategoryCommand command) {
+            return Result.Failure.of(ErrorCode.INTERNAL_ERROR, "not used");
+        }
+
+        @Override
+        public Result<CommandSuccess<Tag>> createTag(CreateTagCommand command) {
+            return Result.Failure.of(ErrorCode.INTERNAL_ERROR, "not used");
+        }
+
+        @Override
+        public Result<CommandSuccess<Tag>> updateTag(UpdateTagCommand command) {
+            return Result.Failure.of(ErrorCode.INTERNAL_ERROR, "not used");
+        }
+
+        @Override
+        public Result<CommandSuccess<Tag>> setTagEnabled(SetTagEnabledCommand command) {
+            return Result.Failure.of(ErrorCode.INTERNAL_ERROR, "not used");
+        }
+
+        @Override
+        public Result<CommandSuccess<Void>> deleteTag(DeleteTagCommand command) {
+            return Result.Failure.of(ErrorCode.INTERNAL_ERROR, "not used");
+        }
+
+        @Override
+        public Result<CommandSuccess<Settings>> setDefaultCategories(
+                SetDefaultCategoriesCommand command) {
+            return Result.Failure.of(ErrorCode.INTERNAL_ERROR, "not used");
+        }
+    }
+
     private static final class RecordingMetadataService implements MetadataService {
         private int createCategoryCalls;
         private int createTagCalls;
@@ -392,6 +482,21 @@ class MetadataSettingsViewTest {
                 SetDefaultCategoriesCommand command) {
             return Result.Failure.of(ErrorCode.INTERNAL_ERROR, "not used");
         }
+    }
+
+    private static void waitUntil(Callable<Boolean> condition) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            try {
+                if (condition.call()) {
+                    return;
+                }
+            } catch (Exception exception) {
+                throw new AssertionError(exception);
+            }
+            Thread.onSpinWait();
+        }
+        throw new AssertionError("Timed out waiting for condition");
     }
 
     private static <T> T onEdt(Callable<T> task) {

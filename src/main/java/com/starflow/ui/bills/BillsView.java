@@ -43,6 +43,7 @@ import com.starflow.application.result.ErrorCode;
 import com.starflow.application.result.Result;
 import com.starflow.domain.enums.BillType;
 import com.starflow.domain.enums.PaymentMethod;
+import com.starflow.domain.enums.TimePrecision;
 import com.starflow.domain.enums.ViewMode;
 import com.starflow.domain.model.AppSnapshot;
 import com.starflow.domain.model.Bill;
@@ -209,7 +210,7 @@ public final class BillsView extends JPanel {
                     .map(Tag::name)
                     .toList();
             tableModel.addRow(new Object[]{
-                    bill.occurredAt().toLocalDate() + " " + bill.occurredAt().toLocalTime(),
+                    occurredAtLabel(bill),
                     bill.type(), Money.formatCent(bill.amountCent()),
                     category == null ? "" : category.name(), String.join("、", tagNames),
                     bill.merchantOrPurpose(), paymentLabel(bill.paymentMethod()), bill.note()
@@ -586,6 +587,13 @@ public final class BillsView extends JPanel {
         categoryFilter.setEnabled(enabled);
         tagFilterList.setEnabled(enabled);
         keywordFilter.setEnabled(enabled);
+    }
+
+    private static String occurredAtLabel(Bill bill) {
+        LocalDate date = bill.occurredAt().toLocalDate();
+        return bill.timePrecision() == TimePrecision.DATE
+                ? date.toString()
+                : date + " " + bill.occurredAt().toLocalTime();
     }
 
     private static String paymentLabel(PaymentMethod paymentMethod) {

@@ -15,7 +15,10 @@ import javax.swing.JTable;
 
 import org.junit.jupiter.api.Test;
 
+import com.starflow.domain.enums.BillSource;
 import com.starflow.domain.enums.BillType;
+import com.starflow.domain.enums.PaymentMethod;
+import com.starflow.domain.enums.TimePrecision;
 import com.starflow.domain.enums.ViewMode;
 import com.starflow.domain.model.AppData;
 import com.starflow.domain.model.AppSnapshot;
@@ -110,6 +113,23 @@ class BillsViewTest {
         assertEquals(2, restoredTags.size());
         assertTrue(restoredTags.contains(second.id()));
         assertTrue(restoredTags.contains(third.id()));
+        onEdt(() -> {
+            view.dispose();
+            return null;
+        });
+    }
+
+    @Test
+    void rendersDateOnlyBillsWithoutInventingMidnightTime() {
+        Bill dateOnly = new Bill(UUID.randomUUID(), UUID.randomUUID(), 100L, BillType.EXPENSE,
+                DomainFixtures.zeroTime(), TimePrecision.DATE, "date only",
+                DomainFixtures.category().id(), List.of(), PaymentMethod.CASH, "",
+                BillSource.MANUAL, null, null, DomainFixtures.NOW, DomainFixtures.NOW);
+        AppSnapshot snapshot = snapshot(List.of(dateOnly, DomainFixtures.bill()));
+        BillsView view = onEdt(() -> new BillsView(() -> snapshot, null, ignored -> { }));
+
+        assertEquals("2026-11-18", onEdt(() -> table(view).getValueAt(0, 0)));
+        assertEquals("2026-11-18 12:10", onEdt(() -> table(view).getValueAt(1, 0)));
         onEdt(() -> {
             view.dispose();
             return null;

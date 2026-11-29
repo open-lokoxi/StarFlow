@@ -74,8 +74,6 @@ class ReferenceCleanupViewTest {
             return null;
         });
         waitUntil(() -> !onEdt(view::isBusyForTest));
-        Thread.sleep(100);
-
         assertEquals(1, billService.calls);
         UpdateBillReferencesCommand command = billService.lastCommand;
         assertEquals(8, command.baseRevision());

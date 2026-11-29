@@ -109,7 +109,11 @@ public final class MetadataSettingsView extends JPanel {
         JLabel title = new JLabel("分类与标签管理");
         title.setFont(title.getFont().deriveFont(title.getFont().getSize2D() + 8));
         header.add(title, BorderLayout.WEST);
-        backButton.addActionListener(event -> this.backAction.run());
+        backButton.addActionListener(event -> {
+            if (!busy) {
+                this.backAction.run();
+            }
+        });
         header.add(backButton, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
         add(sections(), BorderLayout.CENTER);
@@ -638,7 +642,7 @@ public final class MetadataSettingsView extends JPanel {
         toggleTagButton.setEnabled(enabled);
         deleteTagButton.setEnabled(enabled && usageService != null);
         defaultsButton.setEnabled(enabled);
-        backButton.setEnabled(true);
+        backButton.setEnabled(!busy);
         if (service == null && !busy) {
             status.setText("元数据服务尚未接入；分类和标签按当前快照只读显示。");
         }

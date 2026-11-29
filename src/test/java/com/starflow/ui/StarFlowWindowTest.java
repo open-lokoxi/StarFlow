@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.AbstractButton;
@@ -27,6 +28,7 @@ import com.starflow.application.bill.DeleteBillCommand;
 import com.starflow.application.bill.UpdateBillCommand;
 import com.starflow.application.bill.UpdateBillReferencesCommand;
 import com.starflow.application.commit.CommitCoordinator;
+import com.starflow.application.commit.DataChangedListener;
 import com.starflow.application.commit.SnapshotStore;
 import com.starflow.application.entry.DefaultEntryService;
 import com.starflow.application.metadata.DefaultMetadataService;
@@ -114,6 +116,44 @@ class StarFlowWindowTest {
             });
 
             assertFalse(onEdt(() -> window.entryViewForTest().isEditing()));
+        } finally {
+            onEdt(() -> {
+                window.disposeForTest();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void disposingWindowUnregistersDataChangedListener() {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        AppSnapshot snapshot = new AppSnapshot(1,
+                DomainFixtures.appData(DomainFixtures.category(), List.of(),
+                        List.of(DomainFixtures.tag()), List.of(), DomainFixtures.settings()),
+                DomainFixtures.CLOCK);
+        Path dataDirectory = Path.of(System.getProperty("java.io.tmpdir"),
+                "starflow-window-listener-test").toAbsolutePath();
+        AppPaths paths = new AppPaths(dataDirectory);
+        AppContext context = appContext(paths, snapshot);
+        AtomicBoolean disposedActionRan = new AtomicBoolean();
+        StarFlowWindow window = onEdt(() -> new StarFlowWindow(paths, context,
+                null, null, null, null, context.billService(), () -> 0, () -> 0));
+        DataChangedListener listener = onEdt(() -> {
+            DataChangedListener value = window.dataChangedListener();
+            window.setWindowDisposedAction(() -> {
+                disposedActionRan.set(true);
+                context.commitCoordinator().removeListener(value);
+            });
+            context.commitCoordinator().addListener(value);
+            return value;
+        });
+        try {
+            onEdt(() -> {
+                window.disposeForTest();
+                return null;
+            });
+            assertTrue(disposedActionRan.get());
+            assertFalse(context.commitCoordinator().removeListener(listener));
         } finally {
             onEdt(() -> {
                 window.disposeForTest();

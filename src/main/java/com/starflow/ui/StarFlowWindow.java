@@ -23,6 +23,7 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
 import com.starflow.application.bill.BillService;
+import com.starflow.application.commit.DataChanged;
 import com.starflow.application.commit.DataChangedListener;
 import com.starflow.application.entry.EntryDraftService;
 import com.starflow.application.metadata.DisabledReferenceReport;
@@ -57,7 +58,7 @@ public final class StarFlowWindow {
     private final IntSupplier draftActionChooser;
     private final IntSupplier editActionChooser;
     private final EntryNavigationController navigationController;
-    private final UiDataChangedBridge dataChangedBridge;
+    private final SwingDataChangedDispatcher dataChangedDispatcher;
     private final MetadataUsageService usageService;
     private final BillService billService;
     private volatile AppSnapshot currentSnapshot;
@@ -65,6 +66,8 @@ public final class StarFlowWindow {
     private JDialog cleanupDialog;
     private ReferenceCleanupView cleanupView;
     private boolean closePending;
+    private boolean disposed;
+    private Runnable windowDisposedAction = () -> { };
 
     public StarFlowWindow(String dataDirectory, AppContext context) {
         this(new AppPaths(Path.of(dataDirectory)), context, null, null, null, null, null, null, null);
@@ -89,8 +92,7 @@ public final class StarFlowWindow {
         this.billService = billService;
         this.draftActionChooser = draftActionChooser;
         this.editActionChooser = editActionChooser;
-        this.dataChangedBridge = new UiDataChangedBridge(this::applySnapshot,
-                currentSnapshot.revision());
+        this.dataChangedDispatcher = new SwingDataChangedDispatcher(this::applyDataChanged);
 
         frame = new JFrame("星记 StarFlow");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
@@ -130,6 +132,7 @@ public final class StarFlowWindow {
         addPage(PageId.ENTRY_SETTINGS, "分类与标签", metadataView, false);
 
         status.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        status.setToolTipText("当前数据目录：" + paths.dataDirectory());
         content.add(status, BorderLayout.SOUTH);
         frame.addWindowListener(new WindowAdapter() {
             @Override
@@ -149,9 +152,23 @@ public final class StarFlowWindow {
         frame.setVisible(true);
     }
 
-    /** A is expected to register this listener when assembling the real application. */
+    /**
+     * 返回窗口长期使用的数据变更监听器。调用方负责注册，并在窗口销毁时注销。
+     */
     public DataChangedListener dataChangedListener() {
-        return dataChangedBridge;
+        requireEventDispatchThread();
+        return dataChangedDispatcher;
+    }
+
+    /**
+     * 设置受控销毁时的清理动作。动作在 EDT 分发器停用后、页面与窗口资源释放前执行。
+     */
+    public void setWindowDisposedAction(Runnable action) {
+        requireEventDispatchThread();
+        if (disposed) {
+            throw new IllegalStateException("窗口已销毁，不能继续设置清理动作。");
+        }
+        windowDisposedAction = Objects.requireNonNull(action, "action");
     }
 
     EntryView entryViewForTest() {
@@ -303,6 +320,10 @@ public final class StarFlowWindow {
     }
 
     private void backToEntry() {
+        if (metadataView.hasPendingWrite()) {
+            status.setText("分类或标签修改仍在保存；完成前不能返回。");
+            return;
+        }
         ReturnContext<?> restored = navigation.goBack().orElse(null);
         if (restored == null) {
             return;
@@ -444,12 +465,21 @@ public final class StarFlowWindow {
     }
 
     private void disposeWindow() {
+        if (disposed) {
+            return;
+        }
         closePending = false;
-        disposeReferenceCleanupResources();
-        entryView.dispose();
-        metadataView.dispose();
-        billsView.dispose();
-        frame.dispose();
+        disposed = true;
+        dataChangedDispatcher.dispose();
+        try {
+            windowDisposedAction.run();
+        } finally {
+            disposeReferenceCleanupResources();
+            entryView.dispose();
+            metadataView.dispose();
+            billsView.dispose();
+            frame.dispose();
+        }
     }
 
     private void openReferenceCleanup(DisabledReferenceReport report) {
@@ -510,15 +540,15 @@ public final class StarFlowWindow {
         }
     }
 
-    private void applySnapshot(AppSnapshot snapshot) {
+    private void applyDataChanged(DataChanged event) {
         requireEventDispatchThread();
-        Objects.requireNonNull(snapshot, "snapshot");
-        if (snapshot.revision() < currentSnapshot.revision()) {
+        Objects.requireNonNull(event, "event");
+        if (disposed || event.newRevision() <= currentSnapshot.revision()) {
             return;
         }
-        currentSnapshot = snapshot;
+        currentSnapshot = event.snapshot();
         refreshSnapshotViews();
-        status.setText("数据已刷新到 revision " + snapshot.revision()
+        status.setText("数据已刷新到 revision " + event.newRevision()
                 + "；分类、标签和账单视图已同步。");
     }
 
