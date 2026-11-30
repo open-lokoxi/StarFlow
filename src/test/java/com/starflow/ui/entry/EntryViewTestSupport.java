@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.AbstractButton;
+import javax.swing.JComboBox;
 import javax.swing.JCheckBox;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
@@ -74,10 +75,27 @@ public final class EntryViewTestSupport {
         throw new IllegalStateException("Button not found: " + text);
     }
 
+    public static List<String> comboOptionLabels(EntryView entryView, String itemTypeSimpleName) {
+        List<JComboBox<?>> combos = new ArrayList<>();
+        collectComboBoxes(entryView, combos);
+        for (JComboBox<?> combo : combos) {
+            if (combo.getItemCount() == 0
+                    || !itemTypeSimpleName.equals(combo.getItemAt(0).getClass().getSimpleName())) {
+                continue;
+            }
+            List<String> labels = new ArrayList<>();
+            for (int index = 0; index < combo.getItemCount(); index++) {
+                labels.add(String.valueOf(combo.getItemAt(index)));
+            }
+            return labels;
+        }
+        throw new IllegalStateException("ComboBox not found: " + itemTypeSimpleName);
+    }
+
     private static List<JTextField> textFields(EntryView entryView) {
         List<JTextField> fields = new ArrayList<>();
         collectTextFields(entryView, fields);
-        if (fields.size() < 5) {
+        if (fields.size() < 4) {
             throw new IllegalStateException("Unexpected field count: " + fields.size());
         }
         return fields;
@@ -112,6 +130,17 @@ public final class EntryViewTestSupport {
             }
             if (component instanceof Container child) {
                 collectCheckBoxes(child, checkBoxes);
+            }
+        }
+    }
+
+    private static void collectComboBoxes(Container container, List<JComboBox<?>> combos) {
+        for (Component component : container.getComponents()) {
+            if (component instanceof JComboBox<?> combo) {
+                combos.add(combo);
+            }
+            if (component instanceof Container child) {
+                collectComboBoxes(child, combos);
             }
         }
     }

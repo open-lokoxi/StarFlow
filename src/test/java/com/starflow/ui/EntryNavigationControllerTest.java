@@ -1,6 +1,7 @@
 package com.starflow.ui;
 
 import java.lang.reflect.InvocationTargetException;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -13,6 +14,9 @@ import com.starflow.application.entry.EntryDraftService;
 import com.starflow.application.entry.EntryDraftStore;
 import com.starflow.support.DomainFixtures;
 import com.starflow.domain.enums.BillType;
+import com.starflow.domain.model.AppData;
+import com.starflow.domain.model.AppSnapshot;
+import com.starflow.domain.model.Bill;
 import com.starflow.ui.entry.EntryView;
 import com.starflow.ui.entry.EntryViewTestSupport;
 
@@ -71,10 +75,8 @@ class EntryNavigationControllerTest {
 
     @Test
     void restoredEmptyDraftStillRequiresAnExplicitChoice() throws Exception {
-        EntryView entryView = onEventDispatchThread(() -> new EntryView(DomainFixtures.CLOCK,
-                draft -> {
-                    throw new AssertionError("bill service must not run");
-                }, withEmptyDraft()));
+        EntryView entryView = onEventDispatchThread(() ->
+                new EntryView(DomainFixtures.CLOCK, null, withEmptyDraft()));
         onEventDispatchThread(() -> {
             entryView.loadPersistedDraft();
             return null;
@@ -84,6 +86,46 @@ class EntryNavigationControllerTest {
 
         assertEquals(EntryNavigationController.LeaveDecision.SAVE,
                 onEventDispatchThread(controller::requestLeave));
+    }
+
+    @Test
+    void cleanEditLeavesWithoutDraftPrompt() {
+        AppSnapshot snapshot = editSnapshot();
+        EntryView entryView = onEventDispatchThread(() -> new EntryView(DomainFixtures.CLOCK,
+                () -> snapshot, null, null));
+        onEventDispatchThread(() -> {
+            entryView.startEditing(DomainFixtures.bill(), snapshot);
+            return null;
+        });
+        EntryNavigationController controller = new EntryNavigationController(entryView, () -> {
+            throw new AssertionError("clean edit must not prompt");
+        });
+
+        assertEquals(EntryNavigationController.LeaveDecision.PROCEED,
+                onEventDispatchThread(controller::requestLeave));
+    }
+
+    @Test
+    void dirtyEditOnlyOffersDiscardOrCancel() {
+        AppSnapshot snapshot = editSnapshot();
+        EntryView entryView = onEventDispatchThread(() -> new EntryView(DomainFixtures.CLOCK,
+                () -> snapshot, null, null));
+        onEventDispatchThread(() -> {
+            entryView.startEditing(DomainFixtures.bill(), snapshot);
+            EntryViewTestSupport.setAmount(entryView, "99.00");
+            return null;
+        });
+        EntryNavigationController discard = new EntryNavigationController(entryView,
+                () -> { throw new AssertionError("draft action must not run for edit"); },
+                () -> 0);
+        EntryNavigationController cancel = new EntryNavigationController(entryView,
+                () -> { throw new AssertionError("draft action must not run for edit"); },
+                () -> 1);
+
+        assertEquals(EntryNavigationController.LeaveDecision.DISCARD_EDIT,
+                onEventDispatchThread(discard::requestLeave));
+        assertEquals(EntryNavigationController.LeaveDecision.CANCEL,
+                onEventDispatchThread(cancel::requestLeave));
     }
 
     private static void waitUntil(Callable<Boolean> condition) throws Exception {
@@ -113,6 +155,13 @@ class EntryNavigationControllerTest {
             public void clear() {
             }
         });
+    }
+
+    private static AppSnapshot editSnapshot() {
+        Bill bill = DomainFixtures.bill();
+        AppData data = DomainFixtures.appData(DomainFixtures.category(), List.of(bill),
+                List.of(DomainFixtures.tag()), List.of(), DomainFixtures.settings());
+        return new AppSnapshot(1, data, DomainFixtures.CLOCK);
     }
 
     private static <T> T onEventDispatchThread(Callable<T> task) {

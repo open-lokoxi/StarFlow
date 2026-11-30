@@ -9,6 +9,7 @@ import com.starflow.bootstrap.StarFlowApplication;
 import com.starflow.bootstrap.StartupException;
 import com.starflow.infrastructure.persistence.JsonEntryDraftStore;
 import com.starflow.ui.StarFlowWindow;
+import com.starflow.ui.entry.EntryPresenter;
 import com.starflow.ui.theme.ThemeManager;
 
 import javax.swing.SwingUtilities;
@@ -45,8 +46,11 @@ public final class App {
         AppContext appContext = context;
         SwingUtilities.invokeLater(() -> {
             ThemeManager.applySystemTheme();
-            StarFlowWindow window = new StarFlowWindow(paths, appContext, appContext.entryService(),
-                    new EntryDraftService(new JsonEntryDraftStore(paths)));
+            StarFlowWindow window = new StarFlowWindow(paths, appContext,
+                    new EntryPresenter(appContext.billService()),
+                    new EntryDraftService(new JsonEntryDraftStore(paths)),
+                    appContext.metadataService(), appContext.metadataUsageService(),
+                    appContext.billService());
             DataChangedListener dataChangedListener = window.dataChangedListener();
             window.setWindowDisposedAction(
                     () -> appContext.commitCoordinator().removeListener(dataChangedListener));

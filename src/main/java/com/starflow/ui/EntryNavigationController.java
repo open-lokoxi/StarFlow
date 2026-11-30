@@ -13,15 +13,22 @@ final class EntryNavigationController {
         DISCARD,
         CANCEL,
         BUSY,
-        CLEANUP_REQUIRED
+        CLEANUP_REQUIRED,
+        DISCARD_EDIT
     }
 
     private final EntryView entryView;
     private final IntSupplier draftAction;
+    private final IntSupplier editAction;
 
     EntryNavigationController(EntryView entryView, IntSupplier draftAction) {
+        this(entryView, draftAction, draftAction);
+    }
+
+    EntryNavigationController(EntryView entryView, IntSupplier draftAction, IntSupplier editAction) {
         this.entryView = Objects.requireNonNull(entryView, "entryView");
         this.draftAction = Objects.requireNonNull(draftAction, "draftAction");
+        this.editAction = Objects.requireNonNull(editAction, "editAction");
     }
 
     LeaveDecision requestLeave() {
@@ -30,6 +37,12 @@ final class EntryNavigationController {
         }
         if (entryView.hasUnresolvedDraftCleanup()) {
             return LeaveDecision.CLEANUP_REQUIRED;
+        }
+        if (entryView.isEditing()) {
+            if (!entryView.hasDirtyDraft()) {
+                return LeaveDecision.PROCEED;
+            }
+            return editAction.getAsInt() == 0 ? LeaveDecision.DISCARD_EDIT : LeaveDecision.CANCEL;
         }
         if (!entryView.hasPendingDraft()) {
             return LeaveDecision.PROCEED;
