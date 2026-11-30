@@ -24,7 +24,6 @@ import com.starflow.application.persistence.StorageException;
 import com.starflow.application.result.ErrorCode;
 import com.starflow.application.result.Result;
 import com.starflow.bootstrap.AppPaths;
-import com.starflow.domain.DomainValidationException;
 import com.starflow.domain.enums.CalendarMetric;
 import com.starflow.domain.enums.ViewMode;
 import com.starflow.domain.model.AppData;
@@ -36,6 +35,7 @@ import com.starflow.infrastructure.persistence.JsonFileRepository;
 import com.starflow.support.DomainFixtures;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -255,6 +255,45 @@ class CommitCoordinatorTest {
     }
 
     @Test
+    void supportsRuntimeListenerRegistrationAndUnregistration() {
+        AppSnapshot initial = new AppSnapshot(0, data(List.of()), clock);
+        RecordingRepository repository = new RecordingRepository();
+        SnapshotStore store = new SnapshotStore(initial);
+        List<DataChanged> events = new ArrayList<>();
+        CommitCoordinator coordinator = new CommitCoordinator(store, repository, clock, List.of());
+        DataChangedListener listener = events::add;
+
+        assertTrue(coordinator.addListener(listener));
+        assertFalse(coordinator.addListener(listener));
+        success(coordinator.commit(snapshot -> data(List.of(bill()))));
+        assertEquals(1, events.size());
+
+        assertTrue(coordinator.removeListener(listener));
+        assertFalse(coordinator.removeListener(listener));
+        success(coordinator.commit(snapshot -> data(List.of())));
+        assertEquals(1, events.size());
+        assertThrows(NullPointerException.class, () -> coordinator.addListener(null));
+        assertThrows(NullPointerException.class, () -> coordinator.removeListener(null));
+    }
+
+    @Test
+    void listenerAddedDuringNotificationStartsWithNextCommit() {
+        AppSnapshot initial = new AppSnapshot(0, data(List.of()), clock);
+        RecordingRepository repository = new RecordingRepository();
+        SnapshotStore store = new SnapshotStore(initial);
+        CommitCoordinator coordinator = new CommitCoordinator(store, repository, clock, List.of());
+        List<DataChanged> lateEvents = new ArrayList<>();
+        DataChangedListener lateListener = lateEvents::add;
+        coordinator.addListener(event -> coordinator.addListener(lateListener));
+
+        success(coordinator.commit(snapshot -> data(List.of(bill()))));
+        assertTrue(lateEvents.isEmpty());
+
+        success(coordinator.commit(snapshot -> data(List.of())));
+        assertEquals(1, lateEvents.size());
+    }
+
+    @Test
     void listenerFailureDoesNotTurnCommittedSaveIntoFailure() {
         AppSnapshot initial = new AppSnapshot(0, data(List.of()), clock);
         RecordingRepository repository = new RecordingRepository();
@@ -288,7 +327,8 @@ class CommitCoordinatorTest {
 
         Result<CommitSuccess> settingsResult = coordinator.commitSettings(settings ->
                 new Settings(ViewMode.YEAR, settings.lastSelectedDate(), CalendarMetric.INCOME,
-                        settings.lastCategoryId(), settings.lastTagIds()));
+                        settings.lastCategoryId(), settings.lastTagIds(),
+                        settings.defaultIncomeCategoryId(), settings.defaultExpenseCategoryId()));
 
         Result.Success<CommitSuccess> success = success(settingsResult);
         assertEquals(2, success.value().newRevision());

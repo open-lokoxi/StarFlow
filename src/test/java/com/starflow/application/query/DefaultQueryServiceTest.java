@@ -194,7 +194,7 @@ class DefaultQueryServiceTest {
     }
 
     @Test
-    void resolvesCategoryAndTagDisplayFieldsInStableOrder() {
+    void resolvesCategoryAndTagDisplayFieldsInDisplayNameOrder() {
         Bill bill = QueryFixtures.bill().id(ID_A)
                 .tags(QueryFixtures.TRAVEL_TAG, QueryFixtures.CAMPUS_TAG).build();
         AppSnapshot snapshot = QueryFixtures.snapshot(List.of(bill));
@@ -203,8 +203,8 @@ class DefaultQueryServiceTest {
 
         assertEquals("餐饮", view.categoryName());
         assertEquals("#B97559", view.categoryColorHex());
-        assertEquals(List.of("校园生活", "旅行"), view.tagNames());
-        assertEquals(List.of(QueryFixtures.CAMPUS_TAG, QueryFixtures.TRAVEL_TAG), view.tagIds());
+        assertEquals(List.of("旅行", "校园生活"), view.tagNames());
+        assertEquals(List.of(QueryFixtures.TRAVEL_TAG, QueryFixtures.CAMPUS_TAG), view.tagIds());
     }
 
     @Test

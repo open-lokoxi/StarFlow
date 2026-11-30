@@ -6,6 +6,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Semaphore;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -30,7 +31,7 @@ public final class CommitCoordinator {
     private final SnapshotStore snapshotStore;
     private final DataRepository repository;
     private final Clock clock;
-    private final List<DataChangedListener> listeners;
+    private final CopyOnWriteArrayList<DataChangedListener> listeners;
     private final Semaphore modificationGate = new Semaphore(1, true);
 
     public CommitCoordinator(SnapshotStore snapshotStore, DataRepository repository, Clock clock,
@@ -38,10 +39,32 @@ public final class CommitCoordinator {
         this.snapshotStore = Objects.requireNonNull(snapshotStore, "snapshotStore");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.listeners = List.copyOf(Objects.requireNonNull(listeners, "listeners"));
-        if (this.listeners.stream().anyMatch(Objects::isNull)) {
+        List<DataChangedListener> initialListeners = List.copyOf(Objects.requireNonNull(listeners, "listeners"));
+        if (initialListeners.stream().anyMatch(Objects::isNull)) {
             throw new IllegalArgumentException("listeners 不能包含 null。");
         }
+        this.listeners = new CopyOnWriteArrayList<>(initialListeners);
+    }
+
+    /**
+     * 注册一个变更监听器。同一实例重复注册不会重复通知。
+     *
+     * <p>监听器在提交线程同步调用；Swing 监听器必须自行切换到 EDT 更新界面。
+     * 通知开始后新增的监听器从下一次提交开始接收事件。
+     *
+     * @return 本次是否新增了监听器
+     */
+    public boolean addListener(DataChangedListener listener) {
+        return listeners.addIfAbsent(Objects.requireNonNull(listener, "listener"));
+    }
+
+    /**
+     * 注销一个变更监听器。窗口关闭时必须调用，避免已销毁页面继续接收事件。
+     *
+     * @return 是否找到并移除了监听器
+     */
+    public boolean removeListener(DataChangedListener listener) {
+        return listeners.remove(Objects.requireNonNull(listener, "listener"));
     }
 
     public Result<CommitSuccess> commit(Function<AppSnapshot, AppData> candidateFactory) {
@@ -73,6 +96,9 @@ public final class CommitCoordinator {
         AppData candidate;
         try {
             candidate = candidateFactory.apply(previous);
+        } catch (CommandRejectedException exception) {
+            return new Result.Failure<>(exception.code(), exception.getMessage(),
+                    exception.fieldErrors(), null, null, exception);
         } catch (DomainValidationException exception) {
             return validationFailure(exception);
         } catch (RuntimeException exception) {
@@ -118,10 +144,11 @@ public final class CommitCoordinator {
     }
 
     private List<NotificationFailure> notifyListeners(DataChanged event) {
+        List<DataChangedListener> notificationListeners = List.copyOf(listeners);
         List<NotificationFailure> failures = new ArrayList<>();
-        for (int index = 0; index < listeners.size(); index++) {
+        for (int index = 0; index < notificationListeners.size(); index++) {
             try {
-                listeners.get(index).onDataChanged(event);
+                notificationListeners.get(index).onDataChanged(event);
             } catch (VirtualMachineError error) {
                 throw error;
             } catch (Exception exception) {

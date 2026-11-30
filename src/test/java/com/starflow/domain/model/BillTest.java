@@ -24,7 +24,7 @@ class BillTest {
         Bill bill = DomainFixtures.bill();
         assertEquals(TimePrecision.SECOND, bill.timePrecision());
         assertDoesNotThrow(() -> Bill.requireNotFuture(bill.occurredAt().toLocalDate(), DomainFixtures.CLOCK));
-        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), 100,
+        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), UUID.randomUUID(), 100,
                 BillType.EXPENSE, DomainFixtures.NOW, TimePrecision.DATE, "午餐",
                 DomainFixtures.category().id(), List.of(), null, "", BillSource.MANUAL, null, null,
                 DomainFixtures.NOW, DomainFixtures.NOW));
@@ -32,15 +32,15 @@ class BillTest {
 
     @Test
     void rejectsInvalidAmountAndTextLimits() {
-        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), 0,
+        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), UUID.randomUUID(), 0,
                 BillType.EXPENSE, DomainFixtures.bill().occurredAt(), TimePrecision.SECOND, "午餐",
                 DomainFixtures.category().id(), List.of(), null, "", BillSource.MANUAL, null, null,
                 DomainFixtures.NOW, DomainFixtures.NOW));
-        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), 100,
+        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), UUID.randomUUID(), 100,
                 BillType.EXPENSE, DomainFixtures.bill().occurredAt(), TimePrecision.SECOND, " ",
                 DomainFixtures.category().id(), List.of(), null, "", BillSource.MANUAL, null, null,
                 DomainFixtures.NOW, DomainFixtures.NOW));
-        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), 100,
+        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), UUID.randomUUID(), 100,
                 BillType.EXPENSE, DomainFixtures.bill().occurredAt(), TimePrecision.SECOND, "午餐",
                 DomainFixtures.category().id(), List.of(), null, "😀".repeat(501), BillSource.MANUAL,
                 null, null, DomainFixtures.NOW, DomainFixtures.NOW));
@@ -50,7 +50,7 @@ class BillTest {
     void copiesTagsAndRejectsDuplicatesAndMoreThanTen() {
         List<UUID> input = new ArrayList<>();
         input.add(DomainFixtures.tag().id());
-        Bill bill = new Bill(UUID.randomUUID(), 100, BillType.EXPENSE,
+        Bill bill = new Bill(UUID.randomUUID(), UUID.randomUUID(), 100, BillType.EXPENSE,
                 DomainFixtures.bill().occurredAt(), TimePrecision.SECOND, "午餐",
                 DomainFixtures.category().id(), input, null, "", BillSource.MANUAL, null, null,
                 DomainFixtures.NOW, DomainFixtures.NOW);
@@ -58,7 +58,7 @@ class BillTest {
         input.add(UUID.randomUUID());
         assertEquals(1, bill.tagIds().size());
         assertThrows(UnsupportedOperationException.class, () -> bill.tagIds().add(UUID.randomUUID()));
-        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), 100,
+        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), UUID.randomUUID(), 100,
                 BillType.EXPENSE, DomainFixtures.bill().occurredAt(), TimePrecision.SECOND, "午餐",
                 DomainFixtures.category().id(), List.of(DomainFixtures.tag().id(), DomainFixtures.tag().id()),
                 null, "", BillSource.MANUAL, null, null, DomainFixtures.NOW, DomainFixtures.NOW));
@@ -66,7 +66,7 @@ class BillTest {
         for (int i = 0; i < 11; i++) {
             eleven.add(UUID.randomUUID());
         }
-        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), 100,
+        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), UUID.randomUUID(), 100,
                 BillType.EXPENSE, DomainFixtures.bill().occurredAt(), TimePrecision.SECOND, "午餐",
                 DomainFixtures.category().id(), eleven, null, "", BillSource.MANUAL, null, null,
                 DomainFixtures.NOW, DomainFixtures.NOW));
@@ -74,11 +74,11 @@ class BillTest {
 
     @Test
     void validatesSourceAndImportBatchRelationship() {
-        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), 100,
+        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), UUID.randomUUID(), 100,
                 BillType.EXPENSE, DomainFixtures.bill().occurredAt(), TimePrecision.SECOND, "午餐",
                 DomainFixtures.category().id(), List.of(), PaymentMethod.CASH, "",
                 BillSource.MANUAL, DomainFixtures.batch().id(), null, DomainFixtures.NOW, DomainFixtures.NOW));
-        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), 100,
+        assertThrows(DomainValidationException.class, () -> new Bill(UUID.randomUUID(), UUID.randomUUID(), 100,
                 BillType.EXPENSE, DomainFixtures.bill().occurredAt(), TimePrecision.SECOND, "午餐",
                 DomainFixtures.category().id(), List.of(), PaymentMethod.CASH, "",
                 BillSource.ALIPAY, null, null, DomainFixtures.NOW, DomainFixtures.NOW));
@@ -90,7 +90,8 @@ class BillTest {
         Bill updated = original.withUpdatedAt(DomainFixtures.NOW.plusSeconds(1));
         assertEquals(original.id(), updated.id());
         assertEquals(original.createdAt(), updated.createdAt());
-        assertThrows(DomainValidationException.class, () -> new Bill(original.id(), original.amountCent(),
+        assertThrows(DomainValidationException.class, () -> new Bill(original.id(),
+                original.submissionId(), original.amountCent(),
                 original.type(), original.occurredAt(), original.timePrecision(), original.merchantOrPurpose(),
                 original.categoryId(), original.tagIds(), original.paymentMethod(), original.note(),
                 original.source(), original.importBatchId(), "ABC", original.createdAt(), original.updatedAt()));

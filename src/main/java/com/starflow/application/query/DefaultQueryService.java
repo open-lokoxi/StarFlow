@@ -14,6 +14,7 @@ import com.starflow.domain.model.AppSnapshot;
 import com.starflow.domain.model.Bill;
 import com.starflow.domain.model.Category;
 import com.starflow.domain.model.Tag;
+import com.starflow.domain.ordering.DisplayNameOrder;
 import com.starflow.domain.statistics.DateRange;
 
 /**
@@ -30,10 +31,11 @@ public final class DefaultQueryService implements QueryService {
                     .thenComparing(Bill::createdAt, Comparator.reverseOrder())
                     .thenComparing(bill -> bill.id().toString());
 
+    /**
+     * 标签展示顺序与 DEV-07 一致：中文名称、名称相同时按 UUID，不再使用 sortOrder。
+     */
     private static final Comparator<Tag> TAG_ORDER =
-            Comparator.comparingInt((Tag tag) -> tag.sortOrder())
-                    .thenComparing(Tag::name)
-                    .thenComparing(tag -> tag.id().toString());
+            DisplayNameOrder.comparator(Tag::name, Tag::id);
 
     @Override
     public List<BillView> query(AppSnapshot snapshot, BillQuery query, DateRange range,
@@ -130,7 +132,7 @@ public final class DefaultQueryService implements QueryService {
     }
 
     /**
-     * 标签按 sortOrder、名称、ID 稳定排序，页面展示与筛选后的顺序保持一致。
+     * 标签按中文名称、ID 稳定排序，页面展示与筛选后的顺序保持一致。
      */
     private static List<Tag> resolveTags(Bill bill, Map<UUID, Tag> tags) {
         List<Tag> resolved = new ArrayList<>(bill.tagIds().size());

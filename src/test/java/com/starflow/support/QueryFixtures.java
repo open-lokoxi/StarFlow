@@ -32,6 +32,7 @@ public final class QueryFixtures {
     public static final UUID FOOD = UUID.fromString("11111111-1111-4111-8111-111111111111");
     public static final UUID SALARY = UUID.fromString("11111111-1111-4111-8111-111111111112");
     public static final UUID SHOPPING = UUID.fromString("11111111-1111-4111-8111-111111111113");
+    public static final UUID DEFAULT_CATEGORY = UUID.fromString("11111111-1111-4111-8111-111111111110");
 
     public static final UUID CAMPUS_TAG = UUID.fromString("22222222-2222-4222-8222-222222222221");
     public static final UUID PART_TIME_TAG = UUID.fromString("22222222-2222-4222-8222-222222222222");
@@ -49,37 +50,42 @@ public final class QueryFixtures {
 
     public static AppSnapshot snapshot(List<Bill> bills) {
         AppData data = new AppData(AppData.CURRENT_SCHEMA_VERSION, NOW, bills,
-                List.of(food(), salary(), shopping()),
+                List.of(defaultCategory(), food(), salary(), shopping()),
                 List.of(campusTag(), partTimeTag(), travelTag()),
-                List.of(alipayBatch()), Settings.defaults(NOW.toLocalDate()));
+                List.of(alipayBatch()), Settings.defaults(NOW.toLocalDate(), DEFAULT_CATEGORY));
         return new AppSnapshot(0, data, CLOCK);
+    }
+
+    public static Category defaultCategory() {
+        return new Category(DEFAULT_CATEGORY, "默认分类", CategoryScope.BOTH, "inbox", "#777777",
+                true, true, NOW, NOW);
     }
 
     public static Category food() {
         return new Category(FOOD, "餐饮", CategoryScope.EXPENSE, "utensils", "#B97559",
-                true, false, 0, NOW, NOW);
+                true, false, NOW, NOW);
     }
 
     public static Category salary() {
         return new Category(SALARY, "工资", CategoryScope.INCOME, "wallet", "#4D8061",
-                true, false, 1, NOW, NOW);
+                true, false, NOW, NOW);
     }
 
     public static Category shopping() {
         return new Category(SHOPPING, "购物", CategoryScope.EXPENSE, "bag", "#7A6BB9",
-                true, false, 2, NOW, NOW);
+                true, false, NOW, NOW);
     }
 
     public static Tag campusTag() {
-        return new Tag(CAMPUS_TAG, "校园生活", "#65846A", true, 0, NOW, NOW);
+        return new Tag(CAMPUS_TAG, "校园生活", "#65846A", true, NOW, NOW);
     }
 
     public static Tag partTimeTag() {
-        return new Tag(PART_TIME_TAG, "兼职", "#B97559", true, 1, NOW, NOW);
+        return new Tag(PART_TIME_TAG, "兼职", "#B97559", true, NOW, NOW);
     }
 
     public static Tag travelTag() {
-        return new Tag(TRAVEL_TAG, "旅行", "#4D8061", true, 2, NOW, NOW);
+        return new Tag(TRAVEL_TAG, "旅行", "#4D8061", true, NOW, NOW);
     }
 
     public static ImportBatch alipayBatch() {
@@ -96,6 +102,7 @@ public final class QueryFixtures {
      */
     public static final class BillBuilder {
         private UUID id = UUID.randomUUID();
+        private UUID submissionId = UUID.randomUUID();
         private long amountCent = 1000L;
         private BillType type = BillType.EXPENSE;
         private LocalDateTime occurredAt = LocalDateTime.of(2026, 11, 18, 12, 10);
@@ -175,7 +182,7 @@ public final class QueryFixtures {
         }
 
         public Bill build() {
-            return new Bill(id, amountCent, type, occurredAt, timePrecision, merchantOrPurpose,
+            return new Bill(id, submissionId, amountCent, type, occurredAt, timePrecision, merchantOrPurpose,
                     categoryId, tagIds, paymentMethod, note, source, importBatchId, null,
                     createdAt, createdAt);
         }

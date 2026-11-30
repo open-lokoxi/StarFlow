@@ -17,7 +17,6 @@ public record Category(
         String colorHex,
         boolean enabled,
         boolean builtIn,
-        int sortOrder,
         LocalDateTime createdAt,
         LocalDateTime updatedAt) {
 
@@ -32,7 +31,6 @@ public record Category(
             }
         }
         colorHex = DomainChecks.requireColorHex(colorHex, "colorHex");
-        DomainChecks.requireNonNegative(sortOrder, "sortOrder");
         requireNonNull(createdAt, "createdAt");
         requireNonNull(updatedAt, "updatedAt");
         if (updatedAt.isBefore(createdAt)) {

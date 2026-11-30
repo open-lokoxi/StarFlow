@@ -26,7 +26,11 @@ class AppPathsTest {
         assertEquals(expectedDirectory, paths.dataDirectory());
         assertEquals(expectedDirectory.resolve("data.json"), paths.dataFile());
         assertEquals(expectedDirectory.resolve("data.json.bak"), paths.backupFile());
+        assertEquals(expectedDirectory.resolve("data.json.tmp"), paths.mainTempFile());
+        assertEquals(expectedDirectory.resolve("data.json.bak.tmp"), paths.backupTempFile());
         assertEquals(expectedDirectory.resolve("app.lock"), paths.lockFile());
+        assertEquals(expectedDirectory.resolve("draft.json"), paths.draftFile());
+        assertEquals(expectedDirectory.resolve("recovery"), paths.recoveryDirectory());
         assertFalse(Files.exists(expectedDirectory));
     }
 
