@@ -6,6 +6,8 @@
 >
 > 更新：2026-12-01
 >
+> 本次修订：补齐元数据目录、导入批次、SettingsService、单实例锁/恢复动作、错误码 UI 行为、C 审计四项语义及统一装配/写入边界；原有冻结决策不变。
+>
 > 范围：成员 A（数据、业务、存储、装配与锁）、成员 B（Swing 主界面、交互、通用组件与页面状态）、成员 C（查询、统计、图表自绘组件与导入算法），以及三人共同承担的联动、生命周期与交付验收。
 
 ---
@@ -194,7 +196,7 @@ public record BillView(
 public record DateGroupView(
         LocalDate date,
         List<BillView> bills,
-        long expenseCent) {       // 供页面级日期导航轨悬停气泡展示；日期组标题本身不显示合计
+        long expenseCent) {       // 当前 activeListRange + 完整 query 下该日 EXPENSE 合计，仅用于导航轨气泡；日期组标题不显示合计
 }
 
 public interface QueryService {
@@ -202,11 +204,27 @@ public interface QueryService {
 }
 ```
 
+`DateRange` 全局固定为左闭右开：`[startInclusive, endExclusive)`。UI 双日历的起止日均为闭区间，转换时必须使用 `endExclusive = selectedEnd.plusDays(1)`；列表、分桶、日历和查询服务不得各自解释闭区间。
+
 固定规则：
 
 - `types`、`categoryIds`、`tagIds` 不可为 `null`、不可含 `null` 元素，构造时转为不可变 `Set.copyOf`；空集合表示不限制。
 - 同一维度内取 **OR**，不同维度之间取 **AND**；`keyword` 忽略首尾空白与大小写，匹配 `merchantOrPurpose`、`note`、分类名和任意标签名。
 - `BillView` 与 `ReferenceBillView` 均为只读展示 DTO，严禁作为修改入口；编辑必须按 `billId` 读取最新 `AppSnapshot` 并携带 `baseRevision`。
+
+**C 审计待拍板的四类语义已固定如下（G0/G1 必须按此落码）：**
+
+1. **`Settings.lastCalendarMetric` 与 `query.types` 映射**：热力图指标仍由 `query.types` 唯一派生，`lastCalendarMetric` 只用于首次打开账单页时的初始化。初始化映射固定为：
+   - `EXPENSE` → `types = Set.of(EXPENSE)`
+   - `INCOME` → `types = Set.of(INCOME)`
+   - `TOTAL` → `types = Set.of()`（空集表示总）
+   因而若希望首屏热力图为“支出”，公共筛选必须同步显示“支出已选”；原型初始 `types=[]` 仅作为原型演示值，不覆盖旧版 `Settings` 的初始 `EXPENSE`。初始化完成后 `lastCalendarMetric` 不再参与任何派生，离开页面时回写值必须由 `derivedCalendarMetric()` 生成，禁止另存第二份指标状态。
+
+2. **`Settings.lastCategoryId` 单值 vs `BillQuery.categoryIds` 多选**：`Settings` 保持 `schemaVersion=1` 不扩张为列表，首屏最多恢复一个分类筛选。若离开时 `categoryIds` 为空，回存 `null`；仅一个值，回存该值；多个值，按 `DisplayNameOrder` 取排序后的第一个回存，并在页面重新打开时明确显示“仅恢复上次的第一个分类筛选”，不得静默丢弃其余筛选或假装已完整恢复。完整多选筛选属于运行期 `BillsPageState`，不进入 `Settings`。
+
+3. **`types={INCOME,EXPENSE}` 规范化**：`BillQuery` 构造器必须把同时含 `INCOME` 与 `EXPENSE` 的集合规范化为空集 `Set.of()`，空集是“总/不限类型”的唯一表示。禁止把 `{INCOME,EXPENSE}` 作为持久化或运行期规范状态；柱图/热力图/公共筛选的“总”状态一律写空集。因而 `hasPublicFilter` 与“清除筛选”只检查规范化后的查询：`types={INCOME,EXPENSE}` 不得显示为有类型筛选。
+
+4. **裁剪后柱桶覆盖口径**：`StatisticsView` 不再要求柱桶覆盖完整 `periodRange`，而要求 `buckets` 严格覆盖 `periodWindow.clippedRange`，即所有桶 `DateRange` 互不重叠且并集恰好等于裁剪范围；首尾桶允许是不完整自然周/自然月，但仍必须保留原 `bucket.key` 与原始周期标签。不得生成超出外层范围的桶，也不得因裁剪删除首尾桶。空桶必须保留，收入/支出均为 0，日占比为 0；只有外层范围内完全没有账单时仍保留完整柱桶结构。新校验不变式固定为：`sum(bucket.range.dayCount()) == clippedRange.dayCount()` 且桶按时间升序连续无缝隙。
 
 ---
 
@@ -222,12 +240,19 @@ package com.starflow.domain.statistics;
 public enum ChartGranularity {
     YEAR, MONTH, WEEK, DAY;
 
+    /** 仅用于手动覆盖：ViewMode 不含 DAY。 */
     public static ChartGranularity from(ViewMode mode);
     /**
      * 规格 §10.5 自动粒度：
      * 1 天 -> DAY；2..31 天 -> WEEK；32..365 天 -> MONTH；>365 天 -> YEAR
      */
     public static ChartGranularity autoForSpanDays(long spanDays);
+
+    /**
+     * 唯一有效粒度解析：
+     * singleDayForced=true 时恒为 DAY；否则 override 非空用 override，空则用 autoForSpanDays。
+     */
+    public static ChartGranularity resolve(ViewMode override, long spanDays, boolean singleDayForced);
 }
 
 public record AmountSummary(long incomeCent, long expenseCent, long balanceCent) {
@@ -346,21 +371,60 @@ public interface StatisticsService {
 
 ---
 
-### 5.3 元数据批量频次契约（`com.starflow.application.metadata`）
+### 5.3 元数据目录与批量频次契约（`com.starflow.application.metadata`）
 
-由 A 在现有 `MetadataUsageService` 中补齐，供 B 的分类选择器按使用次数降序排序（不再在 UI 扫描全量账单）：
+由 A 在现有 `MetadataUsageService` 基础上补齐，供 B 的分类/标签选择器、管理弹层和失效引用横幅使用。页面不得同时从 `AppSnapshot.data().categories()/tags()` 读取目录、再从另一个服务读取使用次数，否则同一界面会出现跨 revision 的双源。
 
 ```java
+public record CategoryCatalogItem(
+        UUID categoryId,
+        String name,
+        CategoryScope scope,
+        String iconKey,              // 可空
+        String colorHex,
+        boolean enabled,
+        boolean builtIn,
+        boolean defaultIncome,
+        boolean defaultExpense,
+        int usageCount) {
+}
+
+public record TagCatalogItem(
+        UUID tagId,
+        String name,
+        String colorHex,
+        boolean enabled,
+        int usageCount) {
+}
+
+/** 同一快照 revision 下的完整选择器/管理弹层目录，列表不可变。 */
+public record MetadataCatalogView(
+        long snapshotRevision,
+        List<CategoryCatalogItem> categories,
+        List<TagCatalogItem> tags,
+        UUID defaultIncomeCategoryId,
+        UUID defaultExpenseCategoryId) {
+}
+
 public interface MetadataUsageService {
+    MetadataCatalogView catalog();
     CategoryUsage categoryUsage(UUID categoryId);
     TagUsage tagUsage(UUID tagId);
     DisabledReferenceReport disabledReferenceReport();
 
-    /** 一次性返回全部分类/标签当前被账单引用的次数，未被引用的项可省略（调用方按 0 处理）。 */
+    /** 兼容独立频次查询；不替代 catalog() 的单 revision 目录快照。 */
     Map<UUID, Integer> allCategoryUsageCounts();
     Map<UUID, Integer> allTagUsageCounts();
 }
 ```
+
+固定规则：
+
+- `catalog()` 的目录、默认分类和 usageCount 必须来自同一个已提交快照，并返回该快照 revision。
+- 分类与标签均包含启用/停用项；选择器只允许新选启用且兼容项，编辑旧账单时可展示原停用项。
+- 名称排序统一使用 `DisplayNameOrder`；选择器使用次数降序时，同频次仍以 `DisplayNameOrder` 稳定排序。
+- `categoryUsage()` / `tagUsage()` 继续返回受影响账单明细，供删除确认展开列表；`disabledReferenceReport()` 继续供全局横幅和清理弹层。
+- 不把 usageCount 写回持久化实体，也不在 UI 中遍历全部账单计算。
 
 ---
 
@@ -428,6 +492,19 @@ public record NavigationReturnContext(
   - 记一笔右栏点击“查看详情”或“编辑账单” → 保存 `NavigationReturnContext(PageId.ENTRY, entryScrollTop, billId, null, ...)` → 切到 `BILLS`（若目标账单在当前 `outerRange` 外则自动重置 `outerRange = null` 并定位 `anchorDate = billDate`），高亮目标行 2 秒；若为编辑则同时打开居中编辑弹层；顶部显示返回上下文提示条“← 返回记一笔并恢复展开”，返回后恢复记一笔滚动位置与原位展开面板并刷新内容。
   - 账单详细页直接编辑账单 → 居中弹层保存，不切页，保持当前滚动位置；保存后若不再符合当前筛选，顶部显示黄色提示条“账单已保存，但不符合当前筛选”，提供“查看该账单 / 清除筛选 / 关闭”。
 - **异步查询防乱序**：`BillsView` 每次触发后台 `StatisticsService.calculate` 时递增 `long requestId`；回到 EDT 时仅当 `requestId == latestRequestId && view.snapshotRevision() == currentSnapshot.revision()` 才渲染，丢弃过期结果。
+- `selectedBillId` 仅用于定位/高亮，2 秒后清空；不得作为业务查询条件。
+- `scrollPosition` 指账单详细整页滚动位置，不是表格或日期组内部滚动。
+- 金额排序 `flatMode=true` 时 `dateGroups=[]` 且不渲染日期导航轨。
+- 外层范围清空时 `effectiveOuterRange = [最早账单日, today]`；空账本固定 `[today, today+1)`，锚点裁剪后回写页面状态。
+
+**页面壳与业务状态分离**：现有 `UiState(EMPTY/READY/BUSY/ERROR)` 只表示页面最小加载状态，不得代替以下状态机：
+
+- 导入：`CHOOSE_FILE / CONFIRM_MAPPING / PREVIEW / COMMITTING / RESULT / FAILED`，提交期间禁止取消和重复提交。
+- 草稿/新增：`UNSAVED / DRAFT_SAVED / BILL_COMMITTING / BILL_COMMITTED_CLEANUP_PENDING / SAVE_FAILED`。
+- 恢复：`StartupDiagnosis` 的五个分支。
+- 引用横幅：本次运行期 `VISIBLE / DISMISSED`，重启后重新依据快照判断。
+- 页面跳转返回上下文：只保存会话内状态，不写入账本或偏好文件。
+
 
 ---
 
@@ -549,6 +626,26 @@ public record ImportResult(
         int duplicateSkippedCount) {         // 疑似重复且被跳过的笔数
 }
 
+/** 账单页批次胶囊和结果页跳转使用；不得让 UI 直接遍历 ImportBatch 持久化实体。 */
+public record ImportBatchView(
+        UUID id,
+        BillSource platform,
+        String fileName,
+        ImportFileType fileType,
+        LocalDateTime importedAt,
+        int totalRows,
+        int acceptedRows,
+        int duplicateRows,
+        int invalidRows,
+        int skippedRows,
+        ImportStatus status) {
+}
+
+public interface ImportQueryService {
+    List<ImportBatchView> recentBatches(int limit);
+    Optional<ImportBatchView> find(UUID importBatchId);
+}
+
 /** AI 分类候选端口；V1.0 默认装配 UnavailableAiCategoryAdvisor（不联网、不伪造结果、自动回退普通导入）。 */
 public interface AiCategoryAdvisor {
     boolean isAvailable();
@@ -560,12 +657,44 @@ public interface ImportService {
     Result<ParsedCsvPreview> inspectFile(Path filePath, BillSource platform);
     Result<ImportSession> buildPreview(AppSnapshot snapshot, ParsedCsvPreview parsed,
                                        ImportColumnMapping confirmedMapping, boolean aiEnabled);
-    ImportSession updateRow(AppSnapshot snapshot, ImportSession session, ImportRowEditCommand edit);
-    ImportSession applyBatchDecision(AppSnapshot snapshot, ImportSession session,
-                                     ImportBatchDecisionCommand decision);
+    Result<ImportSession> updateRow(AppSnapshot snapshot, ImportSession session, ImportRowEditCommand edit);
+    Result<ImportSession> applyBatchDecision(AppSnapshot snapshot, ImportSession session,
+                                             ImportBatchDecisionCommand decision);
     Result<CommandSuccess<ImportResult>> commit(ImportCommitCommand command);
 }
 ```
+
+导入文件支持矩阵：
+
+| 扩展名 | `ImportFileType` | V1.0 行为 |
+|---|---|---|
+| `.csv` | `CSV` | 允许；仅 UTF-8 CSV，必须覆盖 BOM、引号逗号与引号内换行 |
+| `.xls` | `XLS` | 可被枚举识别，但解析器未实现时返回 `UNSUPPORTED_FORMAT` |
+| `.xlsx` | `XLSX` | 同上；不得仅因扩展名放行 |
+| 其他 | 不进入业务枚举 | 文件选择阶段明确拒绝 |
+
+- 扩展名与实际内容不一致时，以真实内容/适配器识别结果为准；不得只凭文件名判断平台或格式。
+- 空表头、零业务行属于文件级错误，不进入逐行预览。
+- 预览可包含逐行无效项；零条可导入行在提交时返回 `VALIDATION_ERROR`，提示“没有可导入记录”。
+
+行状态与勾选优先级固定为：
+
+1. `INVALID`：优先于重复、冲突和待决策；默认不选中，勾选后禁止提交，除非用户改为跳过。
+2. `CONFLICT` / `PENDING`：默认选中并显示“待处理”；提交前必须全部解决。
+3. `DUPLICATE`：仅在有效行上判定；默认不选中，用户明确勾选后计入“用户保留重复”。
+4. `READY`：默认选中。
+
+计数定义：
+
+- `acceptedRows = !invalid && selected`
+- `skippedRows = !invalid && !selected`
+- `invalidRows = invalid`（不论是否被标记跳过）
+- `retainedDuplicateCount = valid && selected && duplicate`
+- `duplicateSkippedCount = valid && !selected && duplicate`
+- `duplicateRows = retainedDuplicateCount + duplicateSkippedCount`
+- 必须满足 `totalRows = acceptedRows + skippedRows + invalidRows`，且 `duplicateRows <= acceptedRows + skippedRows`。
+
+去重指纹固定使用无歧义、长度前缀或转义后的 UTF-8 结构化字节计算 SHA-256 小写 64 位十六进制。首版字段固定为：`type`、账单日期 `yyyy-MM-dd`、`amountCent`、`purpose.strip()`（保留大小写）、可选时间 `HH:mm:ss`（无时间为空串）、`source platform`。不得使用简单不可转义分隔符拼接。编辑账单内容后必须重算 `dedupKey`；文件内重复比较包含前序合法行。支付方式不参与指纹，且文件未识别支付方式时保持 `null`，不得按平台自动兜底。
 
 导入提交固定约束：
 
@@ -598,9 +727,37 @@ public interface UiPreferencesStore {
 }
 ```
 
+- `load()` 对不存在、权限不足、JSON 损坏和未知字段均只记录诊断并回退 `defaults()`，不得阻塞启动。
+- `save()` 失败必须保留旧偏好；UI 可提示但不得把账本业务操作判为失败，也不得修改账本 `revision`。
+- 偏好文件只保存 `sidebarCollapsed`、`importAiEnabled`；滚动位置、返回上下文等会话状态不写入该文件。
+
 - `data.json.settings`（`Settings` 实体，`schemaVersion = 1`）保持兼容：
-  - `defaultIncomeCategoryId` / `defaultExpenseCategoryId` 继续通过 `MetadataService.setDefaultCategories` 修改。
-  - `lastViewMode`、`lastSelectedDate`、`lastCalendarMetric`、`lastCategoryId`、`lastTagIds` 仅用于账单详细页首次初始化恢复，并通过新增 `SettingsService.updateViewPreferences(...)`（内部委托 `CommitCoordinator.commitSettings`）在**离开账单页或受控退出时**合并落盘，**不在每次点击图表时写盘**。
+  - `defaultIncomeCategoryId` / `defaultExpenseCategoryId` 只通过 `MetadataService.setDefaultCategories` 修改。
+  - `lastViewMode`、`lastSelectedDate`、`lastCalendarMetric`、`lastCategoryId`、`lastTagIds` 仅用于账单详细页首次初始化恢复，并通过 `SettingsService` 在**离开账单页或受控退出时**合并落盘，**不在每次点击图表时写盘**。
+
+```java
+package com.starflow.application.settings;
+
+public record ViewPreferences(
+        long baseRevision,
+        ViewMode lastViewMode,
+        LocalDate lastSelectedDate,
+        CalendarMetric lastCalendarMetric,
+        UUID lastCategoryId,          // 可空
+        List<UUID> lastTagIds) {      // 不可为空，不可含 null/重复项
+}
+
+public interface SettingsService {
+    Result<CommandSuccess<Settings>> updateViewPreferences(ViewPreferences preferences);
+}
+```
+
+固定规则：
+
+- `SettingsService` 只修改五项视图偏好，不修改默认分类。
+- 页面离开/切换时提交；`baseRevision` 过期返回 `STALE_SNAPSHOT`，基于最新快照重放偏好合并，不覆盖同时发生的默认分类修改，也不自动覆盖新账单数据。
+- 失效的 `lastCategoryId` / `lastTagIds` 在恢复时清空并提示；交易数据不因此删除。
+- 保存失败保留页面当前筛选并提示，不得假装偏好已保存。
 
 ---
 
@@ -608,9 +765,43 @@ public interface UiPreferencesStore {
 
 由 A 主导锁与恢复编排，B 配合异常诊断弹窗：
 
-- `InstanceLock`：基于 `<data-dir>/app.lock` 真实 `FileChannel.tryLock()`，先于一切可写数据访问获取；占用时返回 `ErrorCode.INSTANCE_LOCKED` 并展示明确路径原因，禁止第二个实例可写启动；受控退出等待所有写入完成后释放。
-- `StartupRecoveryService`：返回 `sealed interface StartupDiagnosis`（`Ready(AppContext)`、`BackupRecoverable(Path mainFile, Path backupFile, LocalDateTime backupSavedAt, String reason)`、`CorruptedUnrecoverable(String reason, Path dataDir)`、`UnsupportedVersion(int foundVersion, int supportedVersion)`、`InstanceLocked(Path lockFile)`）。
-- 恢复界面严格遵守 [development.md §10.5](development.md#105-恢复矩阵) 恢复矩阵：主文件损坏且备份有效时展示备份时间与可能缺失最近修改的说明，经用户明确确认后先归档损坏原件至 `recovery/` 再恢复备份；仅残留 `tmp` 时不自动选“最新”。
+- `InstanceLock`：基于 `<data-dir>/app.lock` 真实 `FileChannel.tryLock()`，先于一切可写数据访问获取；占用时返回 `ErrorCode.INSTANCE_LOCKED` 并展示明确路径原因，禁止第二个实例可写启动；受控退出等待所有写入完成后释放。锁文件存在本身不代表占用，必须以锁获取结果为准。
+
+```java
+public interface InstanceLock extends AutoCloseable {
+    static InstanceLock acquire(Path lockFile) throws IOException;
+    boolean isHeld();
+    @Override void close();
+}
+```
+
+- `StartupRecoveryService` 与诊断动作固定为：
+
+```java
+public sealed interface StartupDiagnosis {
+    record Ready(AppContext context) implements StartupDiagnosis {}
+    record BackupRecoverable(Path mainFile, Path backupFile, LocalDateTime backupSavedAt,
+                             String reason) implements StartupDiagnosis {}
+    record CorruptedUnrecoverable(String reason, Path dataDir) implements StartupDiagnosis {}
+    record UnsupportedVersion(int foundVersion, int supportedVersion) implements StartupDiagnosis {}
+    record InstanceLocked(Path lockFile) implements StartupDiagnosis {}
+}
+
+public interface StartupRecoveryService {
+    StartupDiagnosis diagnose();
+    Result<AppContext> recoverBackup();
+    Result<AppContext> initializeNewLedger(boolean confirmed);
+}
+```
+
+- 启动顺序固定为：解析 `AppPaths` → 获取 `InstanceLock` → 诊断主文件/备份/tmp/recovery → 构造 `AppContext` 或进入诊断界面。
+- 诊断与用户确认期间必须保持锁；恢复成功前不得构造可写 `AppContext`，不得启动导入、元数据或账单写入服务。
+- `recoverBackup()` 必须先校验备份，再把损坏主文件归档到 `recovery/` 且不覆盖已有归档，最后恢复备份并重新完成完整业务校验。
+- 恢复失败必须保留 `main` / `backup` / `recovery` 现场并返回可重试诊断；不得回退为空账本。
+- 仅诊断出可作为恢复依据时展示 `BackupRecoverable`；只有 tmp 或多个残留文件时展示 `CorruptedUnrecoverable`，不自动选择“最新”。
+- `UnsupportedVersion` 只读拒绝可写加载，不得用旧备份覆盖高版本主文件。
+- `initializeNewLedger(true)` 仅在用户明确选择“新建账本”后调用；未确认或双损坏时必须拒绝。
+- 恢复界面严格遵守 [development.md §10.5](development.md#105-恢复矩阵)。
 
 ---
 
@@ -618,12 +809,17 @@ public interface UiPreferencesStore {
 
 由 A 统一维护 [AppContext.java](../src/main/java/com/starflow/bootstrap/AppContext.java)，在现有字段基础上按阶段补齐：
 
-- `QueryService queryService`（G2）
-- `StatisticsService statisticsService`（G2）
-- `ImportService importService`（G6）
-- `UiPreferencesStore uiPreferencesStore`（G3）
-- `SettingsService settingsService`（G5）
-- `InstanceLock instanceLock`（G7）
+- `MetadataUsageService` 已是现有字段，G1 扩展 `catalog()`（A）
+- `EntryDraftService entryDraftService`（G1；替代 `App.main` 手工装配）
+- `QueryService queryService`（G2，C）
+- `ImportQueryService importQueryService`（G6，C/A）
+- `StatisticsService statisticsService`（G2，C）
+- `ImportService importService`（G6，C/A）
+- `UiPreferencesStore uiPreferencesStore`（G3，A）
+- `SettingsService settingsService`（G5，A）
+- `InstanceLock instanceLock`（G7，A）
+
+`AppContext` 构造完成的含义是：锁、快照、仓储、协调器、所有业务服务与草稿/偏好服务已经可用。B 的窗口不得继续依赖可空服务参数拼装生产装配；测试替身通过显式构造器或测试工厂注入。
 
 ---
 
@@ -703,6 +899,20 @@ public interface UiPreferencesStore {
 4. 跨页返回上下文、草稿崩溃幂等、单实例锁与启动恢复矩阵（A+B）。
 5. 账单详细页是否存在第二套本地过滤/聚合算法（B+C）。
 
+**唯一写入边界**：
+
+- UI 不得直接调用 `CommitCoordinator.commit` 构造候选 `AppData`，也不得直接修改 `AppSnapshot`。
+- 业务写入只经 `BillService`、`MetadataService`、`SettingsService`、`ImportService`；草稿只经 `EntryDraftService`；偏好只经 `UiPreferencesStore`。
+- `CommitCoordinator.commit` 的公开可见性仅可由 `application` 层服务和导入原子提交使用；若 Java 包边界无法限制，必须在代码评审和测试中禁止 `ui` 包导入该调用。
+- UI 需要编辑回显时，仍按 `billId` 从最新已提交 `AppSnapshot` 读取只读对象，并携带 `baseRevision`；这不等于允许 UI 构造写候选。
+- UI 读取元数据目录统一走 `MetadataUsageService.catalog()`，读取导入批次统一走 `ImportQueryService`，不得再从快照拼第二套目录。
+
+**旧 DEV-08/DEV-09 类型迁移政策**：
+
+- `BillQuery`、`BillView`、`QueryService`、`StatisticsContext`、`StatisticsView` 原位升级，**不保留同名旧版**。
+- 删除 `temporaryType`、单值 `type` / `categoryId` 与无外层范围的旧构造器；旧测试迁移为多选、外层范围和排序测试。
+- G1 完成后以编译错误驱动所有调用方迁移，禁止用临时 DTO 或适配器长期并行维护两套筛选/统计契约。
+
 ---
 
 ## 8. 实施阶段、分支整合与出口条件
@@ -744,10 +954,14 @@ G1..G7 -> G8 (全员)
 
 - **查询与排序**：同维度 OR / 不同维度 AND / 空集合不限制；类型、分类、标签、关键词、导入批次组合；5 种 `BillSortKey` 稳定排序与平手回退规则。
 - **统计与三口径聚合**：`outerSummary` 与 `buckets` 不随单选收/支归零；`calendarDays` 与 `list` 严格受完整 `query` 约束；`DAY/WEEK/MONTH/YEAR` 自动粒度与边界裁剪；闰年、跨年周、空桶、分母为 0；热力图 TOTAL 净支出/净收入/持平/无记录分类与最大值分母。
+- **C 审计四项**：`lastCalendarMetric` 初始化映射为 `EXPENSE/INCOME/TOTAL → {EXPENSE}/{INCOME}/{}`，回写只由 `derivedCalendarMetric()` 生成；`lastCategoryId` 多选恢复只回存排序首个并在重开时提示；`{INCOME,EXPENSE}` 构造时规范化为空集且不触发筛选标记；裁剪后柱桶并集恰好等于 `periodWindow.clippedRange`、首尾不完整桶保留、空桶保留。
 - **记一笔右侧栏与频次**：`EntryOverviewView` 当月汇总、12 月支出数组与最近 4 条排序；`allCategoryUsageCounts` 频次排序与中文 Collator 稳定性。
 - **业务与事务**：`submissionId` 幂等、内容冲突、重启后幂等；`baseRevision` 过期返回 `STALE_SNAPSHOT`；分类删除迁移、标签删除清理、默认分类保护、P1-1 停用分类清理校验；通知失败不将已提交误报为失败。
 - **导入**：CSV 引号逗号与字段换行、BOM、非法 `.xlsx` 拒绝；行内编辑重校验；库内与文件内重复；零条导入拒绝、`IMPORT_PREVIEW_STALE`、保存失败零部分写入；计数等式与 `retainedDuplicateCount`/`duplicateSkippedCount`。
-- **偏好与生命周期**：`ui-preferences.json` 损坏回退默认值且不阻塞启动、不改账本 `revision`；单实例锁竞态、备份恢复归档原件、不覆盖旧文件；草稿与账单跨文件崩溃间隙。
+- **偏好与生命周期**：`ui-preferences.json` 损坏回退默认值且不阻塞启动、不改账本 `revision`；单实例锁竞态、恢复期间持锁、备份恢复归档原件且不覆盖旧文件、恢复失败保留现场；草稿与账单跨文件崩溃间隙进入 `BILL_COMMITTED_CLEANUP_PENDING`，禁止重复提交。
+- **读取与装配**：`MetadataUsageService.catalog()` 的目录/默认分类/usageCount 同 revision、`DisplayNameOrder` 排序稳定、停用项完整返回；`ImportQueryService` 批次胶囊与结果页定位数据完整；`AppContext` 不含可空生产服务，`EntryDraftService` 从统一装配注入。
+- **导入细节**：`.xlsx` 即使在 `ImportFileType` 中存在也返回 `UNSUPPORTED_FORMAT`；去重指纹字段固定且编辑后重算；支付方式缺失保持 null；行状态优先级和 `accepted/skipped/invalid/duplicate` 计数等式全部有断言。
+- **设置边界**：默认分类只走 `MetadataService.setDefaultCategories`，视图偏好只走 `SettingsService`；离开账单页保存失败保留筛选；`STALE_SNAPSHOT` 不自动覆盖新偏好。
 
 ### 9.2 GUI 人工验收必测项
 
@@ -769,6 +983,27 @@ G1..G7 -> G8 (全员)
 
 ## 10. 变更与关闭规则
 
+- **错误码到 UI 行为必须唯一**：
+
+| code | 保留输入/预览 | 刷新最新快照 | 允许直接重试 | 页面动作 |
+|---|---|---|---|---|
+| `VALIDATION_ERROR` | 是 | 否 | 是 | 标注字段或行，不离开 |
+| `NOT_FOUND` | 是 | 是 | 否 | 刷新列表，返回列表 |
+| `REFERENCE_CONFLICT` | 是 | 是 | 用户改选后 | 展示影响摘要与替代项 |
+| `STALE_SNAPSHOT` | 是 | 是 | 重新确认后 | 不自动重放 |
+| `SUBMISSION_CONFLICT` | 是 | 是 | 否 | 明示已提交且内容不同 |
+| `IMPORT_PREVIEW_STALE` | 是 | 是 | 重新预览后 | 刷新复核并要求重新确认 |
+| `STORAGE_READ_FAILED` | 是 | 视情况 | 是 | 重试/进入恢复诊断 |
+| `STORAGE_WRITE_FAILED` | 是 | 否 | 是 | 保留输入，允许修正权限后重试 |
+| `UNSUPPORTED_FORMAT` | 是 | 否 | 更换文件后 | 返回选文件/映射步骤 |
+| `UNSUPPORTED_VERSION` | 是 | 否 | 否 | 只读拒绝可写加载 |
+| `INSTANCE_LOCKED` | 是 | 否 | 是 | 展示锁路径，禁止可写启动 |
+| `BUSY` | 是 | 否 | 是 | 稍后重试，不重复提交 |
+| `INTERNAL_ERROR` | 是 | 视情况 | 是 | 通用错误提示并保留现场 |
+
+- `IMPORT_PREVIEW_STALE` 与 `STALE_SNAPSHOT` 不可互换：前者要求刷新导入预览并重新确认，后者要求刷新页面所见快照后由用户重新操作。
+- “账单已提交但草稿清理失败”必须进入 `BILL_COMMITTED_CLEANUP_PENDING`，禁止再次提交，仅允许重试清理；不得误报为普通 `STORAGE_WRITE_FAILED` 后让用户重复新增。
 - 任一阶段或任务只有同时满足：**正常流程可用 + 错误反馈完整 + 重启持久化正确 + 针对性自动测试 + 文档/接口同步 + 非作者评审通过**，方可关闭。
 - 纯视觉调整可不新增自动测试，但必须附 `1280×800` 与 `1440×900` 双尺寸 GUI 证据。
 - 每次阶段出口必须同步更新 [development.md](development.md) 第 13.5 / 17 节与 [starflow-ui-spec.md](design/starflow-ui-spec.md) 第 17 节实施状态，禁止用设计稿或原型截图冒充 Java 已实现证据。
+- 本文件新增的共享接口、DTO、枚举、错误行为和状态机属于 G0/G1 冻结契约；任何字段、方法名或语义变化必须先同步 [development.md](development.md)、[decisions.md](decisions.md) 与 [UI 规格](design/starflow-ui-spec.md)，再由 A/B/C 双人评审。
