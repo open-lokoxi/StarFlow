@@ -42,8 +42,14 @@ class ImportBatchTest {
         assertThrows(DomainValidationException.class, () -> new ImportBatch(DomainFixtures.batch().id(),
                 BillSource.MANUAL, "demo.csv", ImportFileType.CSV, DomainFixtures.NOW,
                 1, 1, 0, 0, 0, ImportStatus.SUCCESS));
+    }
+    @Test
+    void rejectsPathFreeFileNameViolations() {
         assertThrows(DomainValidationException.class, () -> new ImportBatch(DomainFixtures.batch().id(),
-                BillSource.ALIPAY, "C:/demo.csv", ImportFileType.CSV, DomainFixtures.NOW,
+                BillSource.ALIPAY, "folder/demo.csv", ImportFileType.CSV, DomainFixtures.NOW,
+                1, 1, 0, 0, 0, ImportStatus.SUCCESS));
+        assertThrows(DomainValidationException.class, () -> new ImportBatch(DomainFixtures.batch().id(),
+                BillSource.ALIPAY, "folder\\demo.csv", ImportFileType.CSV, DomainFixtures.NOW,
                 1, 1, 0, 0, 0, ImportStatus.SUCCESS));
     }
 }

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星记 StarFlow — 交互与视觉高保真原型</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="appWindow" class="app-window" data-demo-state="normal">
+    <!-- Windows 风格顶部栏（不使用 macOS 红黄绿按钮，不重复显示页面标题） -->
+    <header id="winTitlebar" class="win-titlebar" title="双击可切换窗口最大化/画框演示视图">
+      <div class="win-brand">
+        <span class="brand-star" aria-hidden="true">✦</span>
+        <span class="brand-name">星记</span>
+        <span class="brand-en">StarFlow</span>
+        <span class="meteor-trail" aria-hidden="true"></span>
+        <span class="proto-badge" title="所有数据均为本地虚构演示数据，不读写磁盘账本，不发起任何网络请求">设计评审原型 · 虚构数据</span>
+      </div>
+
+      <div class="win-toolbar-right">
+        <!-- 可见但不干扰主流程的演示状态切换器 -->
+        <div class="demo-switcher-wrap" id="demoSwitcherWrap">
+          <button
+            type="button"
+            id="demoStateBtn"
+            class="demo-state-trigger"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-label="切换原型演示状态"
+          >
+            <span class="demo-dot" id="demoStateDot"></span>
+            <span class="demo-state-label">演示状态：<strong id="demoStateText">正常</strong></span>
+            <span class="demo-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div id="demoStateMenu" class="demo-state-menu hidden" role="listbox" aria-label="原型演示状态列表"></div>
+        </div>
+
+        <div class="win-controls" role="group" aria-label="窗口控制按钮">
+          <button type="button" class="win-ctrl-btn" id="btnWinMin" aria-label="最小化窗口" title="最小化">—</button>
+          <button type="button" class="win-ctrl-btn" id="btnWinMax" aria-label="最大化或还原窗口" title="最大化 / 还原">□</button>
+          <button type="button" class="win-ctrl-btn win-ctrl-close" id="btnWinClose" aria-label="关闭窗口" title="关闭窗口">×</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 全局失效引用温和提醒条（当存在停用分类/标签被历史账单引用时可展示） -->
+    <div id="disabledRefBanner" class="disabled-ref-banner hidden" role="status"></div>
+
+    <!-- 主体工作区：左侧全局导航 + 当前页面内容 -->
+    <div class="workspace-shell">
+      <aside id="globalSidebar" class="global-sidebar" aria-label="全局主导航">
+        <div class="sidebar-header">
+          <button
+            type="button"
+            id="sidebarToggleBtn"
+            class="icon-btn sidebar-collapse-btn"
+            aria-label="折叠或展开左侧导航"
+            title="折叠左侧导航"
+          ></button>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="页面导航">
+          <button
+            type="button"
+            class="nav-item active"
+            data-route="ENTRY"
+            id="navEntry"
+            title="记一笔"
+            aria-current="page"
+          >
+            <span class="nav-icon" data-icon="plusCircle" aria-hidden="true"></span>
+            <span class="nav-label">记一笔</span>
+          </button>
+
+          <button
+            type="button"
+            class="nav-item"
+            data-route="BILLS"
+            id="navBills"
+            title="账单详细"
+          >
+            <span class="nav-icon" data-icon="listDetail" aria-hidden="true"></span>
+            <span class="nav-label">账单详细</span>
+          </button>
+
+          <button
+            type="button"
+            class="nav-item"
+            data-route="IMPORT"
+            id="navImport"
+            title="导入账单"
+          >
+            <span class="nav-icon" data-icon="uploadTray" aria-hidden="true"></span>
+            <span class="nav-label">导入账单</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <button
+            type="button"
+            class="nav-item nav-item-ai"
+            id="navAiPlaceholder"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-controls="sidebarAiFlyout"
+          >
+            <span class="nav-icon" data-icon="sparkles" aria-hidden="true"></span>
+            <span class="nav-label-group">
+              <span class="nav-label">AI 建议</span>
+              <span class="nav-sublabel">后续功能</span>
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- 中央主页面容器 -->
+      <main id="mainStage" class="main-stage" tabindex="-1">
+        <!-- 页面上下文返回提示条 -->
+        <div id="returnContextBar" class="return-context-bar hidden" role="region" aria-label="跳转上下文提示"></div>
+
+        <!-- 加载中骨架层 -->
+        <section id="loadingStage" class="loading-stage hidden" aria-live="polite"></section>
+
+        <!-- 1. 记一笔页面（内容区双栏：中央表单 + sticky 右侧上下文栏） -->
+        <section id="pageEntry" class="page-view" aria-labelledby="entryPageTitle"></section>
+
+        <!-- 2. 账单详细页面 -->
+        <section id="pageBills" class="page-view hidden" aria-labelledby="billsPageTitle"></section>
+
+        <!-- 3. 导入账单页面 -->
+        <section id="pageImport" class="page-view hidden" aria-labelledby="importPageTitle"></section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 折叠侧栏悬停/聚焦向右展开的 AI 建议面板（挂载在 body 顶层并使用 bottom 贴底定位，避免侧栏滤镜容器裁剪） -->
+  <div
+    id="sidebarAiFlyout"
+    class="sidebar-ai-flyout hidden"
+    role="region"
+    aria-label="AI 建议后续功能说明"
+    tabindex="-1"
+  >
+    <div class="ai-flyout-head">
+      <span class="ai-flyout-icon" data-icon="sparkles" aria-hidden="true"></span>
+      <div class="ai-flyout-meta">
+        <div class="ai-flyout-title">AI 建议</div>
+        <span class="ai-flyout-badge">后续功能 · 当前尚未开放</span>
+      </div>
+    </div>
+    <p class="ai-flyout-desc">
+      第一版未接入模型、不上传本地账单，当前尚未开放，不展示虚构建议内容。
+    </p>
+  </div>
+
+  <!-- 页面级日期导航轨挂载根（无背景无边框，管理整页滚动） -->
+  <div id="pageDateRailRoot" class="page-date-rail-root"></div>
+
+  <!-- 原位展开浮层锚点容器（不推挤任何列表布局） -->
+  <div id="floatingOverlayRoot" class="floating-overlay-root"></div>
+
+  <!-- 弹出选择器浮层根容器（单日历、时间轮盘等） -->
+  <div id="popoverRoot" class="popover-root"></div>
+
+  <!-- 居中模态弹层根容器（双日历范围、编辑账单、分类/标签管理、分类/标签新建、确认框） -->
+  <div id="modalRoot" class="modal-root hidden" role="presentation"></div>
+
+  <!-- 顶部轻提示 Toast -->
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- 模块化原生脚本（按清晰职责拆分，支持直接双击打开与本地 HTTP 访问，零外部依赖） -->
+  <script src="js/icons.js"></script>
+  <script src="js/mock-data.js"></script>
+  <script src="js/domain.js"></script>
+  <script src="js/components.js"></script>
+  <script src="js/page-entry.js"></script>
+  <script src="js/page-bills.js"></script>
+  <script src="js/page-import.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
