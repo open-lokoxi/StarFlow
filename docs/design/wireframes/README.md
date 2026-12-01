@@ -3,7 +3,6 @@
 第一版线框图已提交到本目录，供页面实现时参考。
 
 - 仓库相对路径：docs/design/wireframes/
-- 当前完整路径：C:/sakura/dev/StarFlow/docs/design/wireframes/
 - 当前文件：`星记.drawio.svg`（可继续编辑的 draw.io 导出文件）和 `星记.drawio.png`（预览图）。如后续修改，请同时更新源文件和预览图。
 - 建议同时注明对应页面、页面跳转、必填项和优先参考的版本。
 

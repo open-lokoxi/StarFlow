@@ -76,7 +76,7 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar
 默认解析为 `%LOCALAPPDATA%/StarFlow/`。覆盖示例：
 
 ```powershell
-java -jar .\target\starflow-0.1.0-SNAPSHOT.jar "--data-dir=C:/StarFlow-demo/我的账本"
+java -jar .\target\starflow-0.1.0-SNAPSHOT.jar "--data-dir=<你的用户目录>\StarFlow-demo\我的账本"
 ```
 
 显式目录必须为绝对路径，包含空格时把整个参数加引号。空值、相对路径、重复参数和未知参数会报错；默认环境变量缺失时不会退回当前工作目录。目录只做词法规范化，尚不检查权限或获取单实例锁；路径显示在窗口底部状态提示的悬浮说明中。启动时只在 `data.json`、备份、账本临时文件和 recovery 证据均不存在时初始化并立即保存；主文件损坏、读取状态不明或存在备份/tmp/recovery 残留时停止启动，不覆盖也不自动恢复。用户明确保存记账草稿时，应用在该目录创建/原子替换 `draft.json`，临时文件使用同目录 `draft-*.tmp` 并在成功后移除。草稿不参与 `data.json`、备份或账本 revision。
