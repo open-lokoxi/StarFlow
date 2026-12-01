@@ -3,7 +3,6 @@
 后续微信、支付宝导出样本请放在这个目录。
 
 - 仓库相对路径：docs/import-samples/
-- 当前完整路径：C:/sakura/dev/StarFlow/docs/import-samples/
 
 为避免误提交个人信息，本目录除本 README 外默认被 Git 忽略。脱敏文件仍需人工审查，不能仅因文件名含 demo/sample 就视为安全。需要共享的自动测试夹具应另行构造为完全虚构数据，放入 src/test/resources/，并经过评审。
 
