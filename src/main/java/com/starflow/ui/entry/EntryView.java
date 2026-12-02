@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.Dimension;
 import java.awt.Insets;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -86,6 +87,11 @@ public final class EntryView extends JPanel {
     private final Map<UUID, JCheckBox> tagChecks = new LinkedHashMap<>();
     private final JComboBox<PaymentChoice> paymentBox = new JComboBox<>();
     private final JTextArea noteArea = new JTextArea(4, 30);
+    private final JTextField aiInput = new JTextField();
+    private final JButton parseAiButton = new JButton("解析");
+    private JPanel aiResultPanel;
+    private final com.starflow.ui.component.EntryOverviewPanel overviewPanel;
+    private final com.starflow.ui.component.ToastManager toast = new com.starflow.ui.component.ToastManager();
 
     private final JLabel titleLabel = new JLabel("记一笔");
     private final JLabel subtitleLabel = new JLabel("金额、日期和用途为必填；分类与支付方式按当前数据快照选择。");
@@ -139,12 +145,14 @@ public final class EntryView extends JPanel {
     EntryView(Clock clock, Supplier<AppSnapshot> snapshotSource, EntryPresenter presenter,
               EntryDraftService draftService, ExecutorService backgroundExecutor) {
         super(new BorderLayout(0, 16));
+        overviewPanel = new com.starflow.ui.component.EntryOverviewPanel();
         this.clock = Objects.requireNonNull(clock, "clock");
         this.snapshotSource = Objects.requireNonNull(snapshotSource, "snapshotSource");
         this.presenter = presenter;
         this.draftService = draftService;
         this.backgroundExecutor = Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
         requireEventDispatchThread();
+        setBackground(com.starflow.ui.theme.UiTokens.APP_BG);
         setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
         saveButton = createSaveButton();
         validateButton.addActionListener(event -> validateDraftInView());
@@ -174,8 +182,16 @@ public final class EntryView extends JPanel {
 
         rebuildPaymentOptions();
         resetNewForm();
+        JPanel center = new JPanel(new BorderLayout(20, 0));
+        center.setOpaque(false);
+        center.add(body(), BorderLayout.CENTER);
+        JScrollPane side = new JScrollPane(overviewPanel);
+        side.setPreferredSize(new Dimension(300, 0));
+        side.setBorder(BorderFactory.createEmptyBorder());
+        side.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        center.add(side, BorderLayout.EAST);
         add(header(), BorderLayout.NORTH);
-        add(body(), BorderLayout.CENTER);
+        add(center, BorderLayout.CENTER);
         add(statusBar(), BorderLayout.SOUTH);
         updateControlAvailability();
     }
@@ -515,6 +531,19 @@ public final class EntryView extends JPanel {
             RuntimeException error = failure;
             SwingUtilities.invokeLater(() -> applyDraftClear(error, completion));
         }, "清理草稿任务无法启动。", completion);
+    }
+
+    public void renderOverview(com.starflow.application.statistics.EntryOverviewView view) {
+        requireEventDispatchThread();
+        overviewPanel.render(view);
+    }
+
+    public void setOverviewViewAllAction(Runnable action) {
+        overviewPanel.setViewAllAction(action);
+    }
+
+    public void setOverviewEditAction(java.util.function.Consumer<UUID> action) {
+        overviewPanel.setEditAction(action);
     }
 
     private void validateDraftInView() {

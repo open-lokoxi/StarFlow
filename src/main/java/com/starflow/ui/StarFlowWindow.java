@@ -61,6 +61,7 @@ public final class StarFlowWindow {
     private final EntryNavigationController navigationController;
     private final SwingDataChangedDispatcher dataChangedDispatcher;
     private final MetadataUsageService usageService;
+    private final AppContext context;
     private final BillService billService;
     private volatile AppSnapshot currentSnapshot;
     private ReturnContext<BillsView.BillsPageState> editingReturnContext;
@@ -88,6 +89,7 @@ public final class StarFlowWindow {
         requireEventDispatchThread();
         Objects.requireNonNull(paths, "paths");
         Objects.requireNonNull(context, "context");
+        this.context = context;
         this.currentSnapshot = context.snapshot();
         this.usageService = usageService;
         this.billService = billService;
@@ -108,6 +110,8 @@ public final class StarFlowWindow {
         entryView.setOperationFinishedAction(this::resumePendingClose);
         entryView.setEditSavedAction(this::finishEditingBill);
         entryView.setEntrySavedAction(this::finishNewBill);
+        entryView.setOverviewViewAllAction(() -> navigatePrimary(PageId.BILLS));
+        entryView.setOverviewEditAction(this::editRecentBill);
         navigationController = new EntryNavigationController(entryView,
                 this::draftAction, this::editAction);
 
@@ -146,6 +150,7 @@ public final class StarFlowWindow {
         frame.setLocationRelativeTo(null);
         showPage(PageId.ENTRY);
         entryView.loadPersistedDraft();
+        refreshEntryOverview();
         referenceBanner.refresh();
     }
 
@@ -320,6 +325,14 @@ public final class StarFlowWindow {
         metadataView.refresh();
         referenceBanner.refresh();
         status.setText("已返回记一笔；完整表单已保留。");
+    }
+
+    private void editRecentBill(java.util.UUID billId) {
+        Bill bill = currentSnapshot.data().bills().stream()
+                .filter(value -> value.id().equals(billId)).findFirst().orElse(null);
+        if (bill != null) {
+            startEditingBill(bill);
+        }
     }
 
     private void startEditingBill(Bill bill) {
@@ -545,6 +558,7 @@ public final class StarFlowWindow {
 
     private void refreshSnapshotViews() {
         requireEventDispatchThread();
+        refreshEntryOverview();
         entryView.reconcileSelections();
         metadataView.refresh();
         billsView.refresh();
@@ -553,6 +567,15 @@ public final class StarFlowWindow {
 
     private AppSnapshot snapshot() {
         return currentSnapshot;
+    }
+
+    private void refreshEntryOverview() {
+        try {
+            entryView.renderOverview(context.statisticsService().calculateEntryOverview(
+                    currentSnapshot, java.time.LocalDate.now(context.clock()), 4));
+        } catch (RuntimeException exception) {
+            shell.setStatus("右栏概览刷新失败：" + exception.getMessage());
+        }
     }
 
     private static JPanel placeholder(String description) {
