@@ -136,7 +136,7 @@ public final class BillsView extends JPanel {
     private final JLabel outerRangeLabel = new JLabel("时间范围：全范围");
     private final JLabel autoGranularityLabel = new JLabel("自动粒度");
     private final JLabel chartSubtitle = new JLabel("当前周期");
-    private final JLabel periodNavLabel = new JLabel("?");
+    private final JLabel periodNavLabel = new JLabel("—");
     private final JButton openRangeButton = new JButton("选择时间范围");
     private final JButton clearRangeButton = new JButton("清空时间范围");
     private final JButton previousPeriodButton = new JButton("‹");
