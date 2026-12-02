@@ -104,6 +104,24 @@
 
 成员不直接改写共享集成分支。每项任务从最新集成基线切短分支，推送后开 PR；集成负责人只接受“编译通过 + 针对性测试 + 非作者评审”的 PR。
 
+### DEV-08 / DEV-09 / DEV-10 的收口
+
+这三条旧分支不能再直接合并：
+
+| 旧分支 | 现状 | 处理 |
+|---|---|---|
+| `origin/feature/dev-08-query-dto` | 单值 `BillQuery`、旧 `QueryService`、旧 `BillView` | 由 G1 冻结契约和 G2 的 `DefaultQueryService` 替代；分支归档 |
+| `origin/feature/dev-09-period-buckets` | 旧 `StatisticsContext/View`、无外层范围与扇区判断 | 由 G1/G2 的裁剪不变式与三口径 `DefaultStatisticsService` 替代；分支归档 |
+| `origin/feature/dev-10-chart-components` | 与 dev-09 同一提交，没有图表组件 | 由 G2 的 `OverviewBarChartPanel` / `AnnualHeatmapPanel` 替代；分支归档 |
+
+处置规则：
+
+- 不把三条旧分支合并进 `feature/remediation-v12`，否则会重新引入单值筛选、旧统计 DTO 和无外层范围的算法。
+- DEV-08/09/10 的旧验收结论标记为“已被整改接口覆盖”；保留分支和提交用于追溯，不删除共享历史。
+- B 不再重写查询/统计/图表组件，而是从最新 `origin/feature/remediation-v12` 创建 `feature/b-g5-bills-ui`，完成 DEV-11/G5 的页面接线。
+- C 若认为旧分支中仍有未覆盖的测试样例，先在自己的新分支中逐项补成新契约测试，不直接 cherry-pick 旧 DTO。
+- 只有新契约测试全部通过并完成 A/B 互审后，旧分支才可标记归档；归档不等于删除远端分支。
+
 ### 日常同步节奏
 
 1. **每日开始**：先 `git fetch origin`，从 `origin/feature/remediation-v12` 创建或 rebase 当前任务分支；不跨分支 cherry-pick 未验收的半成品。
