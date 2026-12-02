@@ -215,6 +215,150 @@ class BillsViewTest {
         dispose(view);
     }
 
+    @Test
+    void combinedFiltersEnterStatisticsContextAndListIsServiceDriven() {
+        AppSnapshot snapshot = snapshot(List.of(DomainFixtures.bill()));
+        RecordingStatisticsService statistics = new RecordingStatisticsService(new AtomicInteger());
+        BillsView view = view(snapshot, statistics);
+
+        onEdt(() -> {
+            view.selectTypeForTest(BillType.EXPENSE);
+            view.selectCategoryForTest(DomainFixtures.category().id());
+            view.selectTagsForTest(List.of(DomainFixtures.tag().id()));
+            view.setKeywordForTest("午餐");
+            return null;
+        });
+
+        StatisticsContext context = statistics.lastContext;
+        assertEquals(Set.of(BillType.EXPENSE), context.query().types());
+        assertEquals(Set.of(DomainFixtures.category().id()), context.query().categoryIds());
+        assertEquals(Set.of(DomainFixtures.tag().id()), context.query().tagIds());
+        assertEquals("午餐", context.query().keyword());
+        assertEquals(1, onEdt(view::billRowCountForTest));
+        dispose(view);
+    }
+
+    @Test
+    void importBatchFilterUsesQueryServiceAndFeedsStatisticsContext() {
+        AppSnapshot snapshot = snapshot(List.of(DomainFixtures.bill()));
+        RecordingStatisticsService statistics = new RecordingStatisticsService(new AtomicInteger());
+        RecordingQueryService query = new RecordingQueryService();
+        BillsView view = onEdt(() -> new BillsView(() -> snapshot, null, ignored -> { }, query, statistics));
+        UUID batchId = UUID.fromString("33333333-3333-4333-8333-333333333333");
+
+        assertTrue(onEdt(view::importBatchFilterVisibleForTest));
+        assertEquals(2, onEdt(view::importBatchOptionCountForTest));
+        assertEquals(1, query.batchCalls);
+        onEdt(() -> {
+            view.selectImportBatchForTest(batchId);
+            return null;
+        });
+        assertEquals(batchId, statistics.lastContext.query().importBatchId());
+        dispose(view);
+    }
+
+    @Test
+    void restoringMultipleTagsKeepsAllOfThem() {
+        Tag second = new Tag(UUID.randomUUID(), "TagSecond", "#123456", true,
+                DomainFixtures.NOW, DomainFixtures.NOW);
+        Tag third = new Tag(UUID.randomUUID(), "TagThird", "#654321", true,
+                DomainFixtures.NOW, DomainFixtures.NOW);
+        AppSnapshot snapshot = snapshot(List.of(DomainFixtures.bill()),
+                List.of(DomainFixtures.tag(), second, third));
+        BillsView view = view(snapshot, new RecordingStatisticsService(new AtomicInteger()));
+
+        onEdt(() -> {
+            view.selectTagsForTest(List.of(second.id(), third.id()));
+            return null;
+        });
+        assertEquals(2, onEdt(view::selectedTagCountForTest));
+        onEdt(() -> {
+            view.refresh();
+            return null;
+        });
+        assertEquals(2, onEdt(view::selectedTagCountForTest));
+        dispose(view);
+    }
+
+    @Test
+    void filterAndSortChangesClearOldBillSelection() {
+        Bill first = DomainFixtures.bill();
+        Bill second = DomainFixtures.bill(UUID.randomUUID(), DomainFixtures.category().id(),
+                DomainFixtures.NOW.minusDays(1));
+        BillsView view = view(snapshot(List.of(first, second)),
+                new RecordingStatisticsService(new AtomicInteger()));
+        onEdt(() -> {
+            view.selectBillForTest(first.id());
+            return null;
+        });
+        assertTrue(onEdt(view::selectedRowForTest) >= 0);
+        onEdt(() -> {
+            view.setSortForTest(BillSortKey.AMOUNT_DESC);
+            return null;
+        });
+        assertEquals(-1, onEdt(view::selectedRowForTest));
+        dispose(view);
+    }
+
+    @Test
+    void fiveSortKeysMapAndAmountSortIsFlat() {
+        BillsView view = view(snapshot(List.of(DomainFixtures.bill())),
+                new RecordingStatisticsService(new AtomicInteger()));
+        for (BillSortKey key : BillSortKey.values()) {
+            onEdt(() -> {
+                view.setSortForTest(key);
+                return null;
+            });
+            assertEquals(key, onEdt(view::captureState).sortKey());
+        }
+        assertFalse(onEdt(view::flatModeTextForTest).isBlank());
+        dispose(view);
+    }
+
+    @Test
+    void emptyLedgerAndFilteredNoMatchUseDifferentMessages() {
+        BillsView empty = view(snapshot(List.of()),
+                new RecordingStatisticsService(new AtomicInteger()));
+        String emptyMessage = onEdt(empty::emptyTextForTest);
+        dispose(empty);
+
+        BillsView filtered = view(snapshot(List.of(DomainFixtures.bill())),
+                new RecordingStatisticsService(new AtomicInteger()));
+        onEdt(() -> {
+            filtered.setKeywordForTest("绝对不会匹配");
+            return null;
+        });
+        String filteredMessage = onEdt(filtered::emptyTextForTest);
+        assertFalse(emptyMessage.equals(filteredMessage));
+        assertTrue(filteredMessage.contains("筛选"));
+        dispose(filtered);
+    }
+
+    @Test
+    void outerRangeAndSelectionTravelThroughBillsPageState() {
+        Bill november = DomainFixtures.bill();
+        Bill october = bill(UUID.randomUUID(), DomainFixtures.category().id(), 700,
+                BillType.EXPENSE, LocalDate.of(2026, 10, 1).atTime(9, 0), "October bill");
+        BillsView view = view(snapshot(List.of(november, october)),
+                new RecordingStatisticsService(new AtomicInteger()));
+        DateRange novemberRange = new DateRange(LocalDate.of(2026, 11, 1),
+                LocalDate.of(2026, 12, 1));
+        SelectionState.Day selection = new SelectionState.Day(LocalDate.of(2026, 11, 18));
+        BillsPageState desired = new BillsPageState(novemberRange, ViewMode.MONTH,
+                LocalDate.of(2026, 11, 18), BillQuery.none(), BillSortKey.OCCURRED_DESC,
+                selection, 0, null);
+
+        onEdt(() -> {
+            view.restoreState(desired);
+            return null;
+        });
+        assertEquals(1, onEdt(view::billRowCountForTest));
+        BillsPageState captured = onEdt(view::captureState);
+        assertEquals(novemberRange, captured.outerRange());
+        assertEquals(selection, captured.selection());
+        dispose(view);
+    }
+
     private static void waitUntil(Callable<Boolean> condition) {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
         while (System.nanoTime() < deadline) {
@@ -346,6 +490,27 @@ class BillsViewTest {
         @Override
         public Result<CommandSuccess<Void>> updateReferences(UpdateBillReferencesCommand command) {
             throw new UnsupportedOperationException();
+        }
+    }
+
+    private static final class RecordingQueryService implements com.starflow.application.query.QueryService {
+        private final DefaultQueryService delegate = new DefaultQueryService();
+        private int batchCalls;
+
+        @Override
+        public List<com.starflow.application.query.BillView> query(AppSnapshot snapshot,
+                BillQuery query, DateRange range, BillSortKey sortKey) {
+            return delegate.query(snapshot, query, range, sortKey);
+        }
+
+        @Override
+        public List<com.starflow.application.query.ImportBatchSummaryView> listImportBatches(
+                AppSnapshot snapshot) {
+            batchCalls++;
+            return List.of(new com.starflow.application.query.ImportBatchSummaryView(
+                    UUID.fromString("33333333-3333-4333-8333-333333333333"),
+                    "demo.csv", BillSource.ALIPAY, DomainFixtures.NOW, 1,
+                    DomainFixtures.NOW.toLocalDate()));
         }
     }
 

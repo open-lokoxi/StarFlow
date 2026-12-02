@@ -5,6 +5,11 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -25,6 +30,7 @@ import java.util.stream.Collectors;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.JComponent;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -43,6 +49,8 @@ import javax.swing.ListSelectionModel;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
 import com.starflow.application.bill.BillService;
@@ -52,6 +60,7 @@ import com.starflow.application.query.BillQuery;
 import com.starflow.application.query.BillSortKey;
 import com.starflow.application.query.BillView;
 import com.starflow.application.query.DateGroupView;
+import com.starflow.application.query.ImportBatchSummaryView;
 import com.starflow.application.query.QueryService;
 import com.starflow.application.result.CommandSuccess;
 import com.starflow.application.result.ErrorCode;
@@ -78,6 +87,8 @@ import com.starflow.ui.component.statistics.AnnualHeatmapListener;
 import com.starflow.ui.component.statistics.AnnualHeatmapPanel;
 import com.starflow.ui.component.statistics.OverviewBarChartListener;
 import com.starflow.ui.component.statistics.OverviewBarChartPanel;
+import com.starflow.ui.component.CategorySelector;
+import com.starflow.ui.component.TagInput;
 import com.starflow.ui.navigation.PageId;
 import com.starflow.ui.navigation.ReturnContext;
 import com.starflow.ui.theme.UiTokens;
@@ -90,13 +101,15 @@ public final class BillsView extends JPanel {
 
     private final Supplier<AppSnapshot> snapshotSource;
     private final BillService billService;
+    private final QueryService queryService;
     private final StatisticsService statisticsService;
     private final ExecutorService executor;
     private final Consumer<Bill> editAction;
-    private final DefaultListModel<Tag> tagFilterModel = new DefaultListModel<>();
-    private final JList<Tag> tagFilterList = new JList<>(tagFilterModel);
-    private final DefaultListModel<CategoryFilter> categoryFilterModel = new DefaultListModel<>();
-    private final JList<CategoryFilter> categoryFilterList = new JList<>(categoryFilterModel);
+    private final CategorySelector categorySelector = new CategorySelector();
+    private final TagInput tagInput = new TagInput();
+    private final JPanel categoryChips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+    private final JPanel tagChips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+    private final JComboBox<ImportBatchChoice> importBatchFilter = new JComboBox<>();
     private final JComboBox<ViewMode> periodMode = new JComboBox<>(ViewMode.values());
     private final JTextField anchorDate = new JTextField(10);
     private final JButton totalTypeButton = new JButton("总");
@@ -112,8 +125,8 @@ public final class BillsView extends JPanel {
         }
     };
     private final JTable billTable = new JTable(tableModel);
-    private final JLabel outerSummary = new JLabel("范围汇总：准备中。");
-    private final JLabel selectionTotal = new JLabel("当前选中范围合计：准备中。");
+    private final JLabel outerSummary = new JLabel("范围汇总：尚未加载。");
+    private final JLabel selectionTotal = new JLabel("当前选中范围合计：尚未加载。");
     private final JLabel emptyState = new JLabel("", SwingConstants.CENTER);
     private final JLabel status = new JLabel("账单页准备就绪。");
     private final JButton editButton = new JButton("编辑");
@@ -123,6 +136,7 @@ public final class BillsView extends JPanel {
     private final JLabel outerRangeLabel = new JLabel("时间范围：全范围");
     private final JLabel autoGranularityLabel = new JLabel("自动粒度");
     private final JLabel chartSubtitle = new JLabel("当前周期");
+    private final JLabel periodNavLabel = new JLabel("?");
     private final JButton openRangeButton = new JButton("选择时间范围");
     private final JButton clearRangeButton = new JButton("清空时间范围");
     private final JButton previousPeriodButton = new JButton("‹");
@@ -130,7 +144,7 @@ public final class BillsView extends JPanel {
     private final JButton autoGranularityButton = new JButton("自动");
     private final JPanel pageContent = new JPanel(new BorderLayout(0, 12));
     private final JScrollPane pageScroll = new JScrollPane(pageContent);
-    private final JPanel dateRail = new JPanel();
+    private final DateRail dateRail = new DateRail();
     private final JLabel flatModeNotice = new JLabel(" ");
     private final OverviewBarChartPanel overviewChart;
     private final AnnualHeatmapPanel heatmap;
@@ -140,11 +154,14 @@ public final class BillsView extends JPanel {
     private Runnable operationFinished = () -> { };
     private List<BillView> visibleBillViews = List.of();
     private List<DateGroupView> visibleDateGroups = List.of();
+    private final List<DateRow> dateRows = new java.util.ArrayList<>();
+    private LocalDate highlightedDate;
+    private Timer highlightTimer;
     private StatisticsView statisticsView;
     private DateRange outerRange;
     private SelectionState selection = SelectionState.none();
     private Set<BillType> typeFilters = Set.of();
-    private UUID importBatchFilter;
+    private UUID importBatchId;
     private ReturnContext<BillsPageState> pendingReturnContext;
 
     public BillsView(Supplier<AppSnapshot> snapshotSource, BillService billService,
@@ -180,30 +197,28 @@ public final class BillsView extends JPanel {
     public BillsView(Supplier<AppSnapshot> snapshotSource, BillService billService,
                      Consumer<Bill> editAction, QueryService queryService,
                      StatisticsService statisticsService) {
-        this(snapshotSource, billService, editAction, statisticsService,
+        this(snapshotSource, billService, editAction, queryService, statisticsService,
                 Executors.newSingleThreadExecutor(task -> {
                     Thread thread = new Thread(task, "starflow-bills-background");
                     thread.setDaemon(true);
                     return thread;
                 }));
-        Objects.requireNonNull(queryService, "queryService");
     }
 
     BillsView(Supplier<AppSnapshot> snapshotSource, BillService billService,
-              Consumer<Bill> editAction, StatisticsService statisticsService,
-              ExecutorService executor) {
+              Consumer<Bill> editAction, QueryService queryService,
+              StatisticsService statisticsService, ExecutorService executor) {
         super(new BorderLayout(0, 10));
         this.snapshotSource = Objects.requireNonNull(snapshotSource, "snapshotSource");
         this.billService = billService;
+        this.queryService = Objects.requireNonNull(queryService, "queryService");
         this.statisticsService = Objects.requireNonNull(statisticsService, "statisticsService");
         this.editAction = Objects.requireNonNull(editAction, "editAction");
         this.executor = Objects.requireNonNull(executor, "executor");
         requireEventDispatchThread();
         setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
-        tagFilterList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        tagFilterList.setVisibleRowCount(4);
-        categoryFilterList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        categoryFilterList.setVisibleRowCount(4);
+        categorySelector.setCreateEnabled(false);
+        tagInput.setChanged(this::filtersChanged);
         billTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         overviewChart = new OverviewBarChartPanel(new OverviewBarChartListener() {
             @Override public void onBarClicked(com.starflow.domain.statistics.PeriodBucket bucket, BillType barType) {
@@ -236,6 +251,7 @@ public final class BillsView extends JPanel {
         pageContent.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
         pageContent.add(header(), BorderLayout.NORTH);
         pageContent.add(body(), BorderLayout.CENTER);
+        pageScroll.getVerticalScrollBar().addAdjustmentListener(event -> updateRailIndicator());
         add(pageScroll, BorderLayout.CENTER);
         add(statusBar(), BorderLayout.SOUTH);
         initializePeriodState();
@@ -287,6 +303,7 @@ public final class BillsView extends JPanel {
             return;
         }
         restoreWorkingState(pageState);
+        selection = pageState.selection();
         refresh();
     }
 
@@ -357,21 +374,25 @@ public final class BillsView extends JPanel {
     }
 
     private void clearSummaries() {
-        outerSummary.setText("范围汇总：准备中。");
-        selectionTotal.setText("当前选中范围合计：准备中。");
+        outerSummary.setText(state == UiState.ERROR ? "范围汇总加载失败。" : "范围汇总：暂无数据。");
+        selectionTotal.setText(state == UiState.ERROR ? "当前选中范围合计加载失败。"
+                : "当前选中范围合计：暂无数据。");
     }
 
     private void renderRows(StatisticsView view) {
+        dateRows.clear();
         if (view.flatMode()) {
             view.list().forEach(this::addBillRow);
         } else {
             for (DateGroupView group : view.dateGroups()) {
-                tableModel.addRow(new Object[]{
-                        group.date() + "  " + relativeDay(group.date()) + "  " + group.bills().size() + " 笔",
-                        "", "", "", "", "", "", ""});
+                DateRow row = new DateRow(dateRows.size(), group.date(),
+                        group.date() + "  " + relativeDay(group.date()) + "  " + group.bills().size() + " 笔");
+                dateRows.add(row);
+                tableModel.addRow(new Object[]{row.label(), "", "", "", "", "", "", ""});
                 group.bills().forEach(this::addBillRow);
             }
         }
+        configureDateRowRenderer();
     }
 
     private void addBillRow(BillView bill) {
@@ -383,13 +404,52 @@ public final class BillsView extends JPanel {
         });
     }
 
+    private void configureDateRowRenderer() {
+        billTable.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public java.awt.Component getTableCellRendererComponent(JTable table, Object value,
+                    boolean selected, boolean focused, int row, int column) {
+                java.awt.Component component = super.getTableCellRendererComponent(
+                        table, value, selected, focused, row, column);
+                boolean header = dateRowAtIndex(row) != null;
+                if (!selected) {
+                    component.setBackground(header ? UiTokens.BRAND_SOFT : UiTokens.ELEVATED_BG);
+                }
+                component.setFont(header ? UiTokens.uiFont(13, java.awt.Font.BOLD)
+                        : UiTokens.uiFont(13, java.awt.Font.PLAIN));
+                component.setForeground(header ? UiTokens.TEXT_SECONDARY : UiTokens.TEXT_PRIMARY);
+                DateRow owner = owningDateRow(row);
+                if (owner != null && owner.date().equals(highlightedDate)) {
+                    component.setBackground(new Color(0xFFF4D6));
+                }
+                return component;
+            }
+        });
+    }
+
+    private DateRow dateRowAtIndex(int row) {
+        for (DateRow dateRow : dateRows) {
+            if (dateRow.row() == row) {
+                return dateRow;
+            }
+        }
+        return null;
+    }
+
+    private DateRow owningDateRow(int row) {
+        DateRow value = null;
+        for (DateRow dateRow : dateRows) {
+            if (dateRow.row() > row) {
+                break;
+            }
+            value = dateRow;
+        }
+        return value;
+    }
+
     private BillQuery currentQuery() {
-        Set<UUID> categories = categoryFilterList.getSelectedValuesList().stream()
-                .map(CategoryFilter::categoryId).filter(Objects::nonNull)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Set<UUID> tags = tagFilterList.getSelectedValuesList().stream().map(Tag::id)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        return new BillQuery(typeFilters, categories, tags, keywordFilter.getText(), importBatchFilter);
+        return new BillQuery(typeFilters, selectedCategoryIds(), selectedTagIds(),
+                keywordFilter.getText(), importBatchId);
     }
 
     private BillSortKey currentSortKey() {
@@ -409,6 +469,7 @@ public final class BillsView extends JPanel {
         overviewChart.render(view, selection);
         heatmap.render(view, selection, today());
         chartSubtitle.setText(view.periodWindow().title());
+        periodNavLabel.setText(view.periodWindow().navLabel());
     }
 
     private void syncGranularityControls(StatisticsView view) {
@@ -459,48 +520,83 @@ public final class BillsView extends JPanel {
     }
 
     private void renderDateRail(StatisticsView view) {
-        dateRail.removeAll();
         flatModeNotice.setText(view.flatMode() ? "按金额排序时不按日期分组" : " ");
         if (view.flatMode()) {
-            dateRail.revalidate();
-            dateRail.repaint();
+            dateRail.render(List.of(), null);
             return;
         }
-        LocalDate previous = null;
-        for (DateGroupView group : view.dateGroups()) {
-            LocalDate date = group.date();
-            JButton marker = new JButton(String.valueOf(date.getDayOfMonth()));
-            marker.setBorder(BorderFactory.createEmptyBorder(1, 4, 1, 4));
-            marker.setContentAreaFilled(false);
-            marker.setForeground(UiTokens.TEXT_TERTIARY);
-            marker.setToolTipText(date + " · " + group.bills().size() + " 笔 · 支出 "
-                    + Money.formatCent(group.expenseCent()));
-            marker.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-            marker.addActionListener(event -> scrollToDate(date));
-            if (previous != null && previous.getMonthValue() != date.getMonthValue()) {
-                dateRail.add(Box.createVerticalStrut(6));
-            }
-            dateRail.add(marker);
-            previous = date;
-        }
-        dateRail.revalidate();
-        dateRail.repaint();
+        dateRail.render(view.dateGroups().stream()
+                .map(group -> new DateRail.Entry(group.date(), group.bills().size(), group.expenseCent()))
+                .toList(), highlightedDate);
+        updateRailIndicator();
     }
 
     private void scrollToDate(LocalDate date) {
-        int row = 0;
+        if (visibleDateGroups.isEmpty()) {
+            return;
+        }
+        highlightedDate = date;
+        int cursor = 0;
         for (DateGroupView group : visibleDateGroups) {
             if (group.date().equals(date)) {
+                java.awt.Rectangle rect = billTable.getCellRect(cursor, 0, true);
+                java.awt.Point point = SwingUtilities.convertPoint(billTable, rect.x, rect.y, pageContent);
+                pageScroll.getVerticalScrollBar().setValue(Math.max(0, point.y));
                 break;
             }
-            row += 1 + group.bills().size();
+            cursor += 1 + group.bills().size();
         }
-        if (row < tableModel.getRowCount()) {
-            java.awt.Rectangle rect = billTable.getCellRect(row, 0, true);
-            java.awt.Point point = SwingUtilities.convertPoint(billTable, rect.x, rect.y, pageContent);
-            pageScroll.getVerticalScrollBar().setValue(Math.max(0, point.y));
-            status.setText("已定位到 " + date + "。");
+        renderDateRail(statisticsView);
+        startHighlightTimer(() -> {
+            highlightedDate = null;
+            billTable.repaint();
+            if (statisticsView != null) {
+                renderDateRail(statisticsView);
+            }
+        });
+        billTable.repaint();
+        status.setText("已定位到 " + date + "。");
+    }
+
+    private void updateRailIndicator() {
+        if (dateRows.isEmpty()) {
+            return;
         }
+        int viewportTop = pageScroll.getVerticalScrollBar().getValue();
+        LocalDate nearest = null;
+        for (DateRow row : dateRows) {
+            java.awt.Rectangle bounds = billTable.getCellRect(row.row(), 0, true);
+            int y = SwingUtilities.convertPoint(billTable, bounds.x, bounds.y, pageContent).y;
+            if (y <= viewportTop + 80) {
+                nearest = row.date();
+            } else {
+                break;
+            }
+        }
+        if (nearest != null) {
+            dateRail.setCurrent(nearest);
+        }
+    }
+
+    private void startHighlightTimer(Runnable onFinished) {
+        if (highlightTimer != null) {
+            highlightTimer.stop();
+        }
+        highlightTimer = new Timer(2000, event -> {
+            onFinished.run();
+            highlightTimer = null;
+        });
+        highlightTimer.setRepeats(false);
+        highlightTimer.start();
+    }
+
+    private void clearDateHighlight() {
+        highlightedDate = null;
+        if (highlightTimer != null) {
+            highlightTimer.stop();
+            highlightTimer = null;
+        }
+        dateRail.clearCurrent();
     }
 
     private void restoreWorkingState(BillsPageState pageState) {
@@ -509,11 +605,11 @@ public final class BillsView extends JPanel {
         anchorDate.setText(pageState.anchorDate().toString());
         periodMode.setSelectedItem(pageState.granularityOverride());
         typeFilters = Set.copyOf(pageState.query().types());
-        importBatchFilter = pageState.query().importBatchId();
-        refreshFilterOptions();
-        selectCategories(pageState.query().categoryIds());
-        selectTags(pageState.query().tagIds());
+        importBatchId = pageState.query().importBatchId();
+        categorySelector.setSelected(pageState.query().categoryIds().stream().findFirst().orElse(null));
+        tagInput.setSelectedIds(List.copyOf(pageState.query().tagIds()));
         keywordFilter.setText(pageState.query().keyword());
+        refreshFilterOptions();
         sortOption.setSelectedItem(SortOption.from(pageState.sortKey()));
         billTable.clearSelection();
         pageScroll.getVerticalScrollBar().setValue(pageState.scrollPosition());
@@ -569,8 +665,11 @@ public final class BillsView extends JPanel {
         deleteButton.setEnabled(enabled && billService != null && selectedBill() != null);
         periodMode.setEnabled(enabled);
         anchorDate.setEnabled(enabled);
-        categoryFilterList.setEnabled(enabled);
-        tagFilterList.setEnabled(enabled);
+        categorySelector.setEnabled(enabled);
+        tagInput.setEnabled(enabled);
+        categoryChips.setEnabled(enabled);
+        tagChips.setEnabled(enabled);
+        importBatchFilter.setEnabled(enabled);
         keywordFilter.setEnabled(enabled);
         sortOption.setEnabled(enabled);
         openRangeButton.setEnabled(enabled);
@@ -601,15 +700,23 @@ public final class BillsView extends JPanel {
     }
 
     private void clearFilters() {
-        typeFilters = Set.of();
-        categoryFilterList.clearSelection();
-        tagFilterList.clearSelection();
-        keywordFilter.setText("");
-        importBatchFilter = null;
-        sortOption.setSelectedItem(SortOption.OCCURRED_DESC);
+        updatingFilterControls++;
+        try {
+            typeFilters = Set.of();
+            categorySelector.setSelected(null);
+            tagInput.setSelectedIds(List.of());
+            keywordFilter.setText("");
+            importBatchId = null;
+            selectImportBatch(null);
+            sortOption.setSelectedItem(SortOption.OCCURRED_DESC);
+        } finally {
+            updatingFilterControls--;
+        }
+        renderFilterChips(snapshotSource.get());
         billTable.clearSelection();
+        clearDateHighlight();
         refresh();
-        status.setText("已清除公共筛选。");
+        status.setText("已清除公共筛选；外层时间范围保持不变。");
     }
 
     private void filtersChanged() {
@@ -629,6 +736,7 @@ public final class BillsView extends JPanel {
             case TOTAL -> Set.of();
         };
         selection = SelectionState.none();
+        billTable.clearSelection();
         refresh();
     }
 
@@ -650,6 +758,7 @@ public final class BillsView extends JPanel {
         if (!same) {
             anchorDate.setText(bucket.range().startInclusive().toString());
         }
+        billTable.clearSelection();
         refresh();
     }
 
@@ -704,76 +813,114 @@ public final class BillsView extends JPanel {
     private void refreshFilterOptions() {
         AppSnapshot snapshot = snapshotSource.get();
         List<Category> availableCategories = snapshot == null ? List.of()
-                : snapshot.data().categories().stream()
+                : snapshot.data().categories().stream().filter(Category::enabled)
                         .sorted(DisplayNameOrder.comparator(Category::name, Category::id)).toList();
-        if (!sameCategories(categoryFilterModel, availableCategories)) {
-            Set<UUID> selected = selectedCategoryIds();
-            categoryFilterModel.clear();
-            availableCategories.forEach(category ->
-                    categoryFilterModel.addElement(new CategoryFilter(category.id(), category.name())));
-            selectCategories(selected);
-        }
+        categorySelector.setData(availableCategories, categoryUsage(snapshot));
+        categorySelector.setBillType(typeFilters.size() == 1 ? typeFilters.iterator().next() : BillType.EXPENSE);
         List<Tag> availableTags = snapshot == null ? List.of()
-                : snapshot.data().tags().stream()
+                : snapshot.data().tags().stream().filter(Tag::enabled)
                         .sorted(DisplayNameOrder.comparator(Tag::name, Tag::id)).toList();
-        if (!sameTags(tagFilterModel, availableTags)) {
-            Set<UUID> selected = selectedTagIds();
-            tagFilterModel.clear();
-            availableTags.forEach(tagFilterModel::addElement);
-            selectTags(selected);
-        }
+        tagInput.setTags(availableTags);
+        renderFilterChips(snapshot);
+        refreshImportBatchOptions(snapshot);
     }
 
     private Set<UUID> selectedCategoryIds() {
-        return categoryFilterList.getSelectedValuesList().stream().map(CategoryFilter::categoryId)
-                .filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        return categorySelector.selectedId() == null ? Set.of() : Set.of(categorySelector.selectedId());
     }
 
     private Set<UUID> selectedTagIds() {
-        return tagFilterList.getSelectedValuesList().stream().map(Tag::id)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return new LinkedHashSet<>(tagInput.selectedIds());
     }
 
     private void selectCategories(Set<UUID> ids) {
-        categoryFilterList.clearSelection();
-        for (int index = 0; index < categoryFilterModel.size(); index++) {
-            if (ids.contains(categoryFilterModel.get(index).categoryId())) {
-                categoryFilterList.addSelectionInterval(index, index);
-            }
-        }
+        categorySelector.setSelected(ids.isEmpty() ? null : ids.iterator().next());
     }
 
     private void selectTags(Set<UUID> ids) {
-        tagFilterList.clearSelection();
-        for (int index = 0; index < tagFilterModel.size(); index++) {
-            if (ids.contains(tagFilterModel.get(index).id())) {
-                tagFilterList.addSelectionInterval(index, index);
+        tagInput.setSelectedIds(List.copyOf(ids));
+    }
+
+    private java.util.Map<UUID, Integer> categoryUsage(AppSnapshot snapshot) {
+        if (snapshot == null) {
+            return java.util.Map.of();
+        }
+        java.util.Map<UUID, Integer> counts = new java.util.HashMap<>();
+        for (Bill bill : snapshot.data().bills()) {
+            counts.merge(bill.categoryId(), 1, Integer::sum);
+        }
+        return counts;
+    }
+
+    private void renderFilterChips(AppSnapshot snapshot) {
+        categoryChips.removeAll();
+        tagChips.removeAll();
+        if (snapshot == null) {
+            return;
+        }
+        for (UUID id : selectedCategoryIds()) {
+            Category category = snapshot.categoriesById().get(id);
+            if (category != null) {
+                categoryChips.add(chip(category.name(), () -> {
+                    categorySelector.setSelected(null);
+                    filtersChanged();
+                }));
             }
+        }
+        for (UUID id : selectedTagIds()) {
+            Tag tag = snapshot.tagsById().get(id);
+            if (tag != null) {
+                tagChips.add(chip(tag.name(), () -> {
+                    List<UUID> remaining = new java.util.ArrayList<>(tagInput.selectedIds());
+                    remaining.remove(id);
+                    tagInput.setSelectedIds(remaining);
+                    filtersChanged();
+                }));
+            }
+        }
+        categoryChips.revalidate();
+        categoryChips.repaint();
+        tagChips.revalidate();
+        tagChips.repaint();
+    }
+
+    private JButton chip(String text, Runnable remove) {
+        JButton chip = new JButton(text + "  ?");
+        chip.setFont(UiTokens.uiFont(12, java.awt.Font.PLAIN));
+        chip.setMargin(new java.awt.Insets(2, 6, 2, 6));
+        chip.addActionListener(event -> remove.run());
+        return chip;
+    }
+
+    private void refreshImportBatchOptions(AppSnapshot snapshot) {
+        UUID previous = importBatchId;
+        updatingFilterControls++;
+        try {
+            importBatchFilter.removeAllItems();
+            importBatchFilter.addItem(ImportBatchChoice.all());
+            if (snapshot != null) {
+                for (ImportBatchSummaryView batch : queryService.listImportBatches(snapshot)) {
+                    importBatchFilter.addItem(new ImportBatchChoice(batch.batchId(),
+                            batch.fileName() + " ? " + batch.acceptedRows() + " 笔"));
+                }
+            }
+            selectImportBatch(previous);
+        } finally {
+            updatingFilterControls--;
         }
     }
 
-    private static boolean sameCategories(DefaultListModel<CategoryFilter> model, List<Category> categories) {
-        if (model.size() != categories.size()) {
-            return false;
-        }
-        for (int index = 0; index < categories.size(); index++) {
-            if (!categories.get(index).id().equals(model.get(index).categoryId())) {
-                return false;
+    private void selectImportBatch(UUID batchId) {
+        importBatchId = batchId;
+        for (int index = 0; index < importBatchFilter.getItemCount(); index++) {
+            ImportBatchChoice choice = importBatchFilter.getItemAt(index);
+            if (Objects.equals(choice.batchId(), batchId)) {
+                importBatchFilter.setSelectedIndex(index);
+                return;
             }
         }
-        return true;
-    }
-
-    private static boolean sameTags(DefaultListModel<Tag> model, List<Tag> tags) {
-        if (model.size() != tags.size()) {
-            return false;
-        }
-        for (int index = 0; index < tags.size(); index++) {
-            if (!model.get(index).id().equals(tags.get(index).id())) {
-                return false;
-            }
-        }
-        return true;
+        importBatchFilter.setSelectedIndex(0);
+        importBatchId = null;
     }
 
     private void initializePeriodState() {
@@ -915,13 +1062,13 @@ public final class BillsView extends JPanel {
             }
         });
         sortOption.addActionListener(event -> filtersChanged());
-        tagFilterList.addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting()) {
-                filtersChanged();
-            }
+        categorySelector.setSelectionChanged((id, name) -> {
+            renderFilterChips(snapshotSource.get());
+            filtersChanged();
         });
-        categoryFilterList.addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting()) {
+        importBatchFilter.addActionListener(event -> {
+            if (updatingFilterControls == 0 && importBatchFilter.getSelectedItem() instanceof ImportBatchChoice choice) {
+                importBatchId = choice.batchId();
                 filtersChanged();
             }
         });
@@ -985,11 +1132,17 @@ public final class BillsView extends JPanel {
         filters.add(new JLabel("类型"));
         filters.add(typeButtons());
         filters.add(new JLabel("分类"));
-        filters.add(new JScrollPane(categoryFilterList));
+        filters.add(categorySelector);
+        filters.add(new JLabel("已选分类"));
+        filters.add(categoryChips);
+        filters.add(new JLabel("标签"));
+        filters.add(tagInput);
+        filters.add(new JLabel("已选标签"));
+        filters.add(tagChips);
+        filters.add(new JLabel("导入批次"));
+        filters.add(importBatchFilter);
         filters.add(new JLabel("关键词"));
         filters.add(keywordFilter);
-        filters.add(new JLabel("标签"));
-        filters.add(new JScrollPane(tagFilterList));
         filters.add(new JLabel("排序"));
         filters.add(sortOption);
         filters.add(clearFiltersButton);
@@ -997,8 +1150,6 @@ public final class BillsView extends JPanel {
         JPanel listPanel = new JPanel(new BorderLayout());
         listPanel.add(flatModeNotice, BorderLayout.NORTH);
         billTable.setFillsViewportHeight(false);
-        billTable.setPreferredScrollableViewportSize(new Dimension(900, Math.max(320,
-                billTable.getRowCount() * billTable.getRowHeight() + 32)));
         listPanel.add(billTable, BorderLayout.CENTER);
         listPanel.add(emptyState, BorderLayout.SOUTH);
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, filters, listPanel);
@@ -1011,8 +1162,6 @@ public final class BillsView extends JPanel {
         content.add(Box.createVerticalStrut(12));
         content.add(split);
         split.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-        dateRail.setLayout(new BoxLayout(dateRail, BoxLayout.Y_AXIS));
-        dateRail.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 2));
         dateRail.setPreferredSize(new Dimension(40, 0));
         JPanel page = new JPanel(new BorderLayout());
         page.add(content, BorderLayout.CENTER);
@@ -1050,6 +1199,7 @@ public final class BillsView extends JPanel {
             controls.add(autoGranularityLabel);
             controls.add(autoGranularityButton);
             controls.add(previousPeriodButton);
+            controls.add(periodNavLabel);
             controls.add(nextPeriodButton);
         } else {
             controls.add(new JLabel("收 / 支 / 总与公共筛选同步"));
@@ -1109,6 +1259,66 @@ public final class BillsView extends JPanel {
         billTable.setRowSelectionInterval(row, row);
     }
 
+    int selectedRowForTest() {
+        return billTable.getSelectedRow();
+    }
+
+    int selectedCategoryCountForTest() {
+        return selectedCategoryIds().size();
+    }
+
+    int selectedTagCountForTest() {
+        return selectedTagIds().size();
+    }
+
+    void selectCategoryForTest(UUID categoryId) {
+        categorySelector.setSelected(categoryId);
+        filtersChanged();
+    }
+
+    void selectTagsForTest(List<UUID> tagIds) {
+        tagInput.setSelectedIds(tagIds);
+        filtersChanged();
+    }
+
+    void selectTypeForTest(BillType type) {
+        typeFilters = type == null ? Set.of() : Set.of(type);
+        refresh();
+    }
+
+    void setSortForTest(BillSortKey sortKey) {
+        sortOption.setSelectedItem(SortOption.from(sortKey));
+        filtersChanged();
+    }
+
+    void scrollToDateForTest(LocalDate date) {
+        scrollToDate(date);
+    }
+
+    boolean importBatchFilterVisibleForTest() {
+        return importBatchFilter.getParent() != null;
+    }
+
+    int importBatchOptionCountForTest() {
+        return importBatchFilter.getItemCount();
+    }
+
+    void selectImportBatchForTest(UUID batchId) {
+        selectImportBatch(batchId);
+        filtersChanged();
+    }
+
+    List<String> groupHeadersForTest() {
+        List<String> headers = new java.util.ArrayList<>();
+        for (int row = 0; row < tableModel.getRowCount(); row++) {
+            Object value = tableModel.getValueAt(row, 0);
+            if (value instanceof String text && text.contains("笔")) {
+                headers.add(text);
+            }
+        }
+        return headers;
+    }
+
     String statusTextForTest() {
         return status.getText();
     }
@@ -1125,11 +1335,31 @@ public final class BillsView extends JPanel {
         return emptyState.getText();
     }
 
-    int dateRailItemCountForTest() {
-        return dateRail.getComponentCount();
+    String flatModeTextForTest() {
+        return flatModeNotice.getText();
     }
 
-    private record CategoryFilter(UUID categoryId, String label) {
+    String periodNavigationForTest() {
+        return periodNavLabel.getText();
+    }
+
+    void setKeywordForTest(String keyword) {
+        keywordFilter.setText(keyword);
+        filtersChanged();
+    }
+
+    int dateRailItemCountForTest() {
+        return dateRail.entries.size();
+    }
+
+    private record DateRow(int row, LocalDate date, String label) {
+    }
+
+    private record ImportBatchChoice(UUID batchId, String label) {
+        private static ImportBatchChoice all() {
+            return new ImportBatchChoice(null, "全部批次");
+        }
+
         @Override
         public String toString() {
             return label;
@@ -1178,12 +1408,12 @@ public final class BillsView extends JPanel {
         private final JTextField date = new JTextField();
         private final JTextField time = new JTextField();
         private final JTextField purpose = new JTextField();
-        private final JComboBox<Category> category = new JComboBox<>();
+        private final com.starflow.ui.component.CategorySelector category = new com.starflow.ui.component.CategorySelector();
+        private final com.starflow.ui.component.TagInput tags = new com.starflow.ui.component.TagInput();
         private final JComboBox<PaymentMethod> payment = new JComboBox<>();
         private final JTextArea note = new JTextArea(3, 28);
-        private final JCheckBox income = new JCheckBox("收入");
-        private final JCheckBox expense = new JCheckBox("支出");
-        private final JList<Tag> tags = new JList<>();
+        private final JCheckBox income = new JCheckBox("??");
+        private final JCheckBox expense = new JCheckBox("??");
         private final JLabel error = new JLabel(" ");
         private final JButton save = new JButton("保存修改");
         private boolean submitting;
@@ -1217,36 +1447,22 @@ public final class BillsView extends JPanel {
             expense.setSelected(original.type() == BillType.EXPENSE);
             income.addActionListener(event -> typeSelected(BillType.INCOME));
             expense.addActionListener(event -> typeSelected(BillType.EXPENSE));
-            for (Category value : baseSnapshot.data().categories().stream()
+            List<Category> categories = baseSnapshot.data().categories().stream()
                     .filter(Category::enabled)
-                    .sorted(DisplayNameOrder.comparator(Category::name, Category::id)).toList()) {
-                category.addItem(value);
-            }
-            category.setSelectedItem(baseSnapshot.categoriesById().get(original.categoryId()));
+                    .sorted(DisplayNameOrder.comparator(Category::name, Category::id)).toList();
+            category.setData(categories, java.util.Map.of());
+            category.setBillType(original.type());
+            category.setSelected(original.categoryId());
+            category.setCreateEnabled(false);
+            List<Tag> allTags = baseSnapshot.data().tags().stream().filter(Tag::enabled)
+                    .sorted(DisplayNameOrder.comparator(Tag::name, Tag::id)).toList();
+            tags.setTags(allTags);
+            tags.setSelectedIds(original.tagIds());
             payment.addItem(null);
             for (PaymentMethod method : PaymentMethod.values()) {
                 payment.addItem(method);
             }
             payment.setSelectedItem(original.paymentMethod());
-            tags.setModel(new DefaultListModel<>());
-            for (Tag tag : baseSnapshot.data().tags().stream()
-                    .sorted(DisplayNameOrder.comparator(Tag::name, Tag::id)).toList()) {
-                ((DefaultListModel<Tag>) tags.getModel()).addElement(tag);
-            }
-            tags.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-            tags.setVisibleRowCount(5);
-            tags.setCellRenderer(new javax.swing.DefaultListCellRenderer() {
-                @Override public java.awt.Component getListCellRendererComponent(JList<?> list,
-                        Object value, int index, boolean selected, boolean focused) {
-                    return super.getListCellRendererComponent(list,
-                            value instanceof Tag tag ? tag.name() : value, index, selected, focused);
-                }
-            });
-            for (int index = 0; index < tags.getModel().getSize(); index++) {
-                if (original.tagIds().contains(tags.getModel().getElementAt(index).id())) {
-                    tags.addSelectionInterval(index, index);
-                }
-            }
             error.setForeground(UiTokens.ERROR);
         }
 
@@ -1270,7 +1486,7 @@ public final class BillsView extends JPanel {
             fields.add(new JLabel("分类"));
             fields.add(category);
             fields.add(new JLabel("标签"));
-            fields.add(new JScrollPane(tags));
+            fields.add(tags);
             fields.add(new JLabel("支付方式"));
             fields.add(payment);
             fields.add(new JLabel("备注"));
@@ -1292,10 +1508,7 @@ public final class BillsView extends JPanel {
         private void typeSelected(BillType type) {
             expense.setSelected(type == BillType.EXPENSE);
             income.setSelected(type == BillType.INCOME);
-            Category selected = (Category) category.getSelectedItem();
-            if (selected != null && !selected.scope().supports(type)) {
-                category.setSelectedItem(null);
-            }
+            category.setBillType(type);
         }
 
         private void showDialog() {
@@ -1322,7 +1535,14 @@ public final class BillsView extends JPanel {
             return !Money.formatCent(original.amountCent()).equals(amount.getText().trim())
                     || !original.occurredAt().toLocalDate().toString().equals(date.getText().trim())
                     || !original.merchantOrPurpose().equals(purpose.getText().trim())
-                    || !original.note().equals(note.getText());
+                    || !original.note().equals(note.getText())
+                    || !Objects.equals(original.categoryId(), category.selectedId())
+                    || !Objects.equals(original.paymentMethod(), payment.getSelectedItem())
+                    || !Objects.equals(original.tagIds(), tags.selectedIds())
+                    || (original.type() == BillType.INCOME) != income.isSelected()
+                    || (original.timePrecision() == TimePrecision.SECOND
+                        && !original.occurredAt().toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+                                .equals(time.getText().trim()));
         }
 
         private void submit() {
@@ -1347,22 +1567,22 @@ public final class BillsView extends JPanel {
                 error.setText("账单已不存在；请关闭弹层并刷新列表。");
                 return;
             }
-            List<UUID> selectedTagIds = tags.getSelectedValuesList().stream().map(Tag::id).toList();
+            List<UUID> selectedTagIds = tags.selectedIds();
             try {
                 long amountCent = Money.parseCent(amount.getText().trim());
                 LocalDate occurredDate = LocalDate.parse(date.getText().trim());
                 String timeText = time.getText().trim();
                 LocalTime occurredTime = timeText.isEmpty() ? null : LocalTime.parse(timeText,
                         DateTimeFormatter.ofPattern("HH:mm:ss").withResolverStyle(ResolverStyle.STRICT));
-                Category selectedCategory = (Category) category.getSelectedItem();
-                if (selectedCategory == null || purpose.getText().isBlank()) {
+                UUID selectedCategoryId = category.selectedId();
+                if (selectedCategoryId == null || purpose.getText().isBlank()) {
                     throw new IllegalArgumentException("请填写用途并选择分类。");
                 }
                 UpdateBillCommand command = new UpdateBillCommand(latest.id(), current.revision(),
                         amountCent, income.isSelected() ? BillType.INCOME : BillType.EXPENSE,
                         occurredDate, occurredTime,
                         occurredTime == null ? TimePrecision.DATE : TimePrecision.SECOND,
-                        purpose.getText().trim(), selectedCategory.id(), selectedTagIds,
+                        purpose.getText().trim(), selectedCategoryId, selectedTagIds,
                         (PaymentMethod) payment.getSelectedItem(), note.getText());
                 executor.execute(() -> {
                     Result<CommandSuccess<Bill>> result;
@@ -1498,17 +1718,20 @@ public final class BillsView extends JPanel {
         private JPanel monthPane(int year, int month) {
             JPanel pane = new JPanel(new BorderLayout(0, 6));
             JPanel head = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 0));
-            JButton prev = new JButton("‹");
-            JButton next = new JButton("›");
-            JLabel title = new JLabel("%d年%02d月".formatted(year, month));
-            prev.addActionListener(event -> moveMonth(-1));
-            next.addActionListener(event -> moveMonth(1));
+            JButton prev = new JButton("?");
+            JButton next = new JButton("?");
+            JTextField title = new JTextField("%d?%02d?".formatted(year, month), 8);
+            title.setHorizontalAlignment(SwingConstants.CENTER);
+            title.setEditable(true);
+            prev.addActionListener(event -> moveMonth(year, month, -1));
+            next.addActionListener(event -> moveMonth(year, month, 1));
+            title.addActionListener(event -> parseMonthTitle(title.getText(), year, month));
             head.add(prev);
             head.add(title);
             head.add(next);
             pane.add(head, BorderLayout.NORTH);
             JPanel grid = new JPanel(new GridLayout(0, 7, 2, 2));
-            for (String weekday : List.of("日", "一", "二", "三", "四", "五", "六")) {
+            for (String weekday : List.of("?", "?", "?", "?", "?", "?", "?")) {
                 JLabel label = new JLabel(weekday, SwingConstants.CENTER);
                 label.setForeground(UiTokens.TEXT_TERTIARY);
                 grid.add(label);
@@ -1541,13 +1764,46 @@ public final class BillsView extends JPanel {
                 grid.add(new JLabel());
             }
             pane.add(grid, BorderLayout.CENTER);
+            pane.setPreferredSize(new Dimension(330, 250));
             return pane;
         }
 
-        private void moveMonth(int delta) {
-            LocalDate left = LocalDate.of(leftYear, leftMonth, 1).plusMonths(delta);
-            leftYear = left.getYear();
-            leftMonth = left.getMonthValue();
+        private void parseMonthTitle(String text, int currentYear, int currentMonth) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("\\s*(\\d{4})\\s*?\\s*(\\d{1,2})\\s*?\\s*").matcher(text);
+            if (!matcher.matches()) {
+                status.setText("年月格式无效；请输入例如 2026年11月。");
+                repaint();
+                return;
+            }
+            int year = Integer.parseInt(matcher.group(1));
+            int month = Integer.parseInt(matcher.group(2));
+            if (month < 1 || month > 12) {
+                status.setText("月份必须在 1 到 12 之间。");
+                repaint();
+                return;
+            }
+            if (currentYear == leftYear && currentMonth == leftMonth) {
+                leftYear = year;
+                leftMonth = month;
+            } else {
+                LocalDate right = LocalDate.of(year, month, 1).minusMonths(1);
+                leftYear = right.getYear();
+                leftMonth = right.getMonthValue();
+            }
+            repaint();
+        }
+
+        private void moveMonth(int year, int month, int delta) {
+            LocalDate candidate = LocalDate.of(year, month, 1).plusMonths(delta);
+            if (year == leftYear && month == leftMonth) {
+                leftYear = candidate.getYear();
+                leftMonth = candidate.getMonthValue();
+            } else {
+                LocalDate left = candidate.minusMonths(1);
+                leftYear = left.getYear();
+                leftMonth = left.getMonthValue();
+            }
             repaint();
         }
 
@@ -1567,15 +1823,131 @@ public final class BillsView extends JPanel {
                 } else {
                     draftEnd = date;
                 }
-            } else if (date.isBefore(draftStart)) {
+            } else if (date.isBefore(draftStart) || date.isAfter(draftEnd)) {
                 draftStart = date;
-            } else if (date.isAfter(draftEnd)) {
-                draftEnd = date;
+                draftEnd = null;
             } else {
-                draftStart = date;
+                draftStart = null;
                 draftEnd = null;
             }
             repaint();
+        }
+    }
+
+    private final class DateRail extends JComponent {
+        private static final int WIDTH = 40;
+        private static final int TOP = 12;
+        private static final int ROW_STEP = 13;
+        private final List<Entry> entries = new java.util.ArrayList<>();
+        private LocalDate current;
+        private LocalDate target;
+        private int hovered = -1;
+        private String popupText;
+
+        private DateRail() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(WIDTH, 0));
+            setMinimumSize(new Dimension(WIDTH, 0));
+            addMouseMotionListener(new MouseAdapter() {
+                @Override
+                public void mouseMoved(MouseEvent event) {
+                    int next = indexAt(event.getY());
+                    if (next != hovered) {
+                        hovered = next;
+                        Entry entry = next < 0 ? null : entries.get(next);
+                        popupText = entry == null ? null : entry.date() + " ? " + entry.count()
+                                + " 笔 ? 支出 " + Money.formatCent(entry.expenseCent());
+                        setToolTipText(popupText);
+                        repaint();
+                    }
+                }
+            });
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseExited(MouseEvent event) {
+                    hovered = -1;
+                    popupText = null;
+                    repaint();
+                }
+
+                @Override
+                public void mouseClicked(MouseEvent event) {
+                    int index = indexAt(event.getY());
+                    if (index >= 0) {
+                        scrollToDate(entries.get(index).date());
+                    }
+                }
+            });
+        }
+
+        private void render(List<Entry> nextEntries, LocalDate highlighted) {
+            entries.clear();
+            entries.addAll(List.copyOf(nextEntries));
+            target = highlighted;
+            if (current != null && entries.stream().noneMatch(entry -> entry.date().equals(current))) {
+                current = null;
+            }
+            setPreferredSize(new Dimension(WIDTH, Math.max(1, TOP * 2 + entries.size() * ROW_STEP)));
+            revalidate();
+            repaint();
+        }
+
+        private void setCurrent(LocalDate date) {
+            if (!Objects.equals(current, date)) {
+                current = date;
+                repaint();
+            }
+        }
+
+        private void clearCurrent() {
+            current = null;
+            target = null;
+            repaint();
+        }
+
+        private int indexAt(int y) {
+            int index = (y - TOP) / ROW_STEP;
+            return index >= 0 && index < entries.size() ? index : -1;
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            if (entries.isEmpty()) {
+                return;
+            }
+            Graphics2D g = (Graphics2D) graphics.create();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                for (int index = 0; index < entries.size(); index++) {
+                    Entry entry = entries.get(index);
+                    int y = TOP + index * ROW_STEP;
+                    boolean active = entry.date().equals(current) || entry.date().equals(target);
+                    int distance = hovered < 0 ? Integer.MAX_VALUE : Math.abs(index - hovered);
+                    int length = active ? 22 : distance == 0 ? 20 : distance == 1 ? 14 : 10;
+                    int alpha = active || distance == 0 ? 255 : distance == 1 ? 170 : 90;
+                    g.setColor(active ? UiTokens.BRAND : new Color(0, 113, 227, alpha));
+                    int x = getWidth() - length - 2;
+                    g.setStroke(new java.awt.BasicStroke(active ? 2.4f : 1.2f,
+                            java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+                    g.drawLine(x, y, getWidth() - 2, y);
+                    if (index < entries.size() - 1
+                            && entries.get(index + 1).date().getMonthValue() != entry.date().getMonthValue()) {
+                        g.setColor(new Color(0xE5E5EA));
+                        g.fillRoundRect(getWidth() - 7, y + 5, 5, 1, 1, 1);
+                    }
+                }
+            } finally {
+                g.dispose();
+            }
+        }
+
+        @Override
+        public String getToolTipText(MouseEvent event) {
+            return popupText;
+        }
+
+        private record Entry(LocalDate date, int count, long expenseCent) {
         }
     }
 

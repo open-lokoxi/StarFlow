@@ -86,6 +86,8 @@ class StarFlowWindowTest {
         assertEquals(state.query().categoryIds(), restored.query().categoryIds());
         assertEquals(state.query().tagIds(), restored.query().tagIds());
         assertEquals("", restored.query().keyword());
+        assertEquals(1, restored.query().categoryIds().size());
+        assertEquals(1, restored.query().tagIds().size());
     }
 
     @Test
