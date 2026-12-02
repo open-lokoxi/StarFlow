@@ -119,6 +119,7 @@ public final class StarFlowWindow {
         entryView.setEditSavedAction(this::finishEditingBill);
         entryView.setEntrySavedAction(this::finishNewBill);
         entryView.setOverviewViewAllAction(() -> navigatePrimary(PageId.BILLS));
+        entryView.setOverviewViewDetailAction(this::viewRecentBillDetail);
         entryView.setOverviewEditAction(this::editRecentBill);
         navigationController = new EntryNavigationController(entryView,
                 this::draftAction, this::editAction);
@@ -346,6 +347,14 @@ public final class StarFlowWindow {
         metadataView.refresh();
         referenceBanner.refresh();
         status.setText("已返回记一笔；完整表单已保留。");
+    }
+
+    private void viewRecentBillDetail(java.util.UUID billId) {
+        Bill bill = currentSnapshot.data().bills().stream()
+                .filter(value -> value.id().equals(billId)).findFirst().orElse(null);
+        if (navigatePrimary(PageId.BILLS) && bill != null) {
+            billsView.locateDate(bill.occurredAt().toLocalDate());
+        }
     }
 
     private void editRecentBill(java.util.UUID billId) {

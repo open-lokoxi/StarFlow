@@ -220,8 +220,21 @@ public final class ImportView extends JPanel {
         this.preferencesSource = Objects.requireNonNull(preferencesSource, "preferencesSource");
         this.preferenceSaver = Objects.requireNonNull(preferenceSaver, "preferenceSaver");
         this.executor = Objects.requireNonNull(executor, "executor");
-        setBorder(BorderFactory.createEmptyBorder(16, 18, 14, 18));
+        setBorder(BorderFactory.createEmptyBorder(20, 24, 16, 24));
         setBackground(UiTokens.APP_BG);
+
+        platformCombo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                    boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof BillSource source) {
+                    setText(sourceLabel(source));
+                }
+                return this;
+            }
+        });
+        styleImportButtons();
 
         add(header(), BorderLayout.NORTH);
         stageCards.setOpaque(false);
@@ -563,20 +576,41 @@ public final class ImportView extends JPanel {
         showCommitFailure(failure);
     }
 
-    private JPanel header() {
-        JPanel panel = new JPanel(new BorderLayout(0, 12));
-        panel.setOpaque(false);
-        JLabel title = new JLabel("导入账单");
-        title.setFont(UiTokens.uiFont(24, Font.BOLD));
-        title.setForeground(UiTokens.TEXT_PRIMARY);
-        panel.add(title, BorderLayout.NORTH);
+    private void styleImportButtons() {
+        com.starflow.ui.component.UIComponents.stylePrimaryButton(chooseFileButton);
+        com.starflow.ui.component.UIComponents.stylePrimaryButton(continueFileButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(removeFileButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(previousToFileButton);
+        com.starflow.ui.component.UIComponents.stylePrimaryButton(generatePreviewButton);
+        com.starflow.ui.component.UIComponents.styleSoftButton(reidentifyButton);
+        com.starflow.ui.component.UIComponents.styleSoftButton(repreviewButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(applyRowEditButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(useFileButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(useAiButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(assignCategoryButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(useDefaultButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(skipInvalidButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(previousToMappingButton);
+        com.starflow.ui.component.UIComponents.stylePrimaryButton(commitButton);
+        com.starflow.ui.component.UIComponents.stylePrimaryButton(viewBatchButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(continueImportButton);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(returnToBillsButton);
+        com.starflow.ui.component.UIComponents.styleGhostButton(cancelButton);
+    }
 
-        JPanel steps = new JPanel(new GridLayout(1, STEP_LABELS.length, 8, 0));
-        steps.setOpaque(false);
+    private JPanel header() {
+        JPanel panel = new JPanel(new BorderLayout(0, 14));
+        panel.setOpaque(false);
+        panel.add(com.starflow.ui.component.UIComponents.pageHeader("导入账单",
+                "选择本地 CSV，确认识别结果，逐行处理后可原子写入账本。"), BorderLayout.NORTH);
+
+        JPanel steps = com.starflow.ui.component.UIComponents.card(
+                new GridLayout(1, STEP_LABELS.length, 10, 0));
+        steps.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
         for (String text : STEP_LABELS) {
             JLabel label = new JLabel(text, SwingConstants.CENTER);
             label.setOpaque(true);
-            label.setBorder(BorderFactory.createEmptyBorder(9, 10, 9, 10));
+            label.setBorder(BorderFactory.createEmptyBorder(9, 12, 9, 12));
             label.setFont(UiTokens.uiFont(13, Font.BOLD));
             stepLabels.add(label);
             steps.add(label);
@@ -586,57 +620,76 @@ public final class ImportView extends JPanel {
     }
 
     private JPanel selectFileCard() {
-        JPanel card = new JPanel(new BorderLayout(0, 12));
-        card.setBackground(UiTokens.CONTENT_BG);
-        card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiTokens.BORDER),
-                BorderFactory.createEmptyBorder(18, 18, 18, 18)));
+        JPanel card = com.starflow.ui.component.UIComponents.card(new BorderLayout(0, 18));
 
-        JPanel platformBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JPanel platformBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         platformBar.setOpaque(false);
-        platformBar.add(new JLabel("来源平台"));
-        platformCombo.setPreferredSize(new Dimension(140, UiTokens.CONTROL_HEIGHT));
+        JLabel platformLabel = com.starflow.ui.component.UIComponents.fieldLabel("来源平台");
+        platformBar.add(platformLabel);
+        platformCombo.setPreferredSize(new Dimension(168, UiTokens.CONTROL_HEIGHT));
         platformBar.add(platformCombo);
-        JLabel hint = new JLabel("仅支持本地 CSV；Excel 请先导出为 CSV。");
-        hint.setForeground(UiTokens.TEXT_SECONDARY);
-        platformBar.add(Box.createHorizontalStrut(10));
+        JLabel hint = com.starflow.ui.component.UIComponents.secondary(
+                "仅支持本地 UTF-8 CSV；Excel 请先导出为 CSV。");
+        platformBar.add(Box.createHorizontalStrut(6));
         platformBar.add(hint);
         card.add(platformBar, BorderLayout.NORTH);
 
         uploadPanel.setOpaque(false);
-        JPanel dropZone = new JPanel(new BorderLayout(0, 10));
-        dropZone.setBackground(UiTokens.BRAND_SUBTLE);
-        dropZone.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createDashedBorder(UiTokens.BRAND_BORDER, 1.2f, 6f, 6f, true),
-                BorderFactory.createEmptyBorder(52, 24, 52, 24)));
-        dropTitleLabel.setFont(UiTokens.uiFont(18, Font.BOLD));
+        JPanel dropZone = com.starflow.ui.component.UIComponents.roundedBox(
+                new GridBagLayout(), 16, UiTokens.ELEVATED_BG, UiTokens.BORDER_STRONG,
+                true, new Insets(44, 24, 44, 24));
+        JPanel dropInner = new JPanel();
+        dropInner.setOpaque(false);
+        dropInner.setLayout(new BoxLayout(dropInner, BoxLayout.Y_AXIS));
+
+        JPanel iconBadge = com.starflow.ui.component.UIComponents.roundedBox(
+                new BorderLayout(), 14, UiTokens.BRAND_SUBTLE, UiTokens.BRAND_BORDER,
+                false, new Insets(12, 12, 12, 12));
+        iconBadge.setMaximumSize(new Dimension(48, 48));
+        iconBadge.setAlignmentX(Component.CENTER_ALIGNMENT);
+        iconBadge.add(new JLabel(com.starflow.ui.theme.IconLoader.load("upload", 22, UiTokens.BRAND)),
+                BorderLayout.CENTER);
+
+        dropTitleLabel.setFont(UiTokens.uiFont(17, Font.BOLD));
         dropTitleLabel.setForeground(UiTokens.TEXT_PRIMARY);
+        dropTitleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        dropHintLabel.setFont(UiTokens.uiFont(13, Font.PLAIN));
         dropHintLabel.setForeground(UiTokens.TEXT_SECONDARY);
-        dropZone.add(dropTitleLabel, BorderLayout.NORTH);
-        dropZone.add(dropHintLabel, BorderLayout.CENTER);
+        dropHintLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
         chooseFileRow.setOpaque(false);
+        chooseFileRow.setAlignmentX(Component.CENTER_ALIGNMENT);
+        chooseFileButton.setPreferredSize(new Dimension(148, 38));
         chooseFileRow.add(chooseFileButton);
-        dropZone.add(chooseFileRow, BorderLayout.SOUTH);
+
+        dropInner.add(iconBadge);
+        dropInner.add(Box.createVerticalStrut(14));
+        dropInner.add(dropTitleLabel);
+        dropInner.add(Box.createVerticalStrut(6));
+        dropInner.add(dropHintLabel);
+        dropInner.add(Box.createVerticalStrut(18));
+        dropInner.add(chooseFileRow);
+        dropZone.add(dropInner);
         dropZone.setTransferHandler(new LocalFileDropHandler());
         uploadPanel.add(dropZone, BorderLayout.CENTER);
-        card.add(uploadPanel, BorderLayout.CENTER);
 
         fileCard.setOpaque(true);
         fileCard.setBackground(UiTokens.ELEVATED_BG);
         fileCard.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiTokens.BORDER_STRONG),
+                BorderFactory.createLineBorder(UiTokens.BRAND_BORDER),
                 BorderFactory.createEmptyBorder(20, 22, 20, 22)));
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridx = 0;
         gbc.gridy = 0;
         gbc.anchor = GridBagConstraints.WEST;
-        gbc.insets = new Insets(0, 0, 8, 14);
-        fileNameLabel.setFont(UiTokens.uiFont(17, Font.BOLD));
+        gbc.insets = new Insets(0, 0, 6, 14);
+        fileNameLabel.setFont(UiTokens.uiFont(16, Font.BOLD));
         fileNameLabel.setForeground(UiTokens.TEXT_PRIMARY);
         fileCard.add(fileNameLabel, gbc);
         gbc.gridy++;
+        fileSizeLabel.setForeground(UiTokens.TEXT_SECONDARY);
         fileCard.add(fileSizeLabel, gbc);
         gbc.gridy++;
+        fileSourceLabel.setForeground(UiTokens.TEXT_SECONDARY);
         fileCard.add(fileSourceLabel, gbc);
         gbc.gridy = 0;
         gbc.gridx = 1;
@@ -650,9 +703,25 @@ public final class ImportView extends JPanel {
         fileActions.add(continueFileButton);
         fileCard.add(fileActions, gbc);
         fileCard.setVisible(false);
-        card.add(fileCard, BorderLayout.CENTER);
+
+        JPanel centerHolder = new JPanel(new GridBagLayout());
+        centerHolder.setOpaque(false);
+        GridBagConstraints holderGbc = new GridBagConstraints();
+        holderGbc.gridx = 0;
+        holderGbc.gridy = 0;
+        holderGbc.weightx = 1.0;
+        holderGbc.weighty = 1.0;
+        holderGbc.fill = GridBagConstraints.BOTH;
+        centerHolder.add(uploadPanel, holderGbc);
+        holderGbc.gridy = 1;
+        holderGbc.weighty = 0.0;
+        holderGbc.fill = GridBagConstraints.HORIZONTAL;
+        holderGbc.anchor = GridBagConstraints.NORTH;
+        centerHolder.add(fileCard, holderGbc);
+        card.add(centerHolder, BorderLayout.CENTER);
 
         fileErrorLabel.setForeground(UiTokens.ERROR);
+        fileErrorLabel.setFont(UiTokens.uiFont(13, Font.PLAIN));
         fileErrorLabel.setVisible(false);
         card.add(fileErrorLabel, BorderLayout.SOUTH);
         return card;
@@ -690,7 +759,8 @@ public final class ImportView extends JPanel {
         sampleArea.setBackground(UiTokens.ELEVATED_BG);
         sampleArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         JScrollPane sampleScroll = new JScrollPane(sampleArea);
-        sampleScroll.setPreferredSize(new Dimension(900, 150));
+        sampleScroll.setPreferredSize(new Dimension(520, 150));
+        sampleScroll.setMinimumSize(new Dimension(320, 120));
         content.add(sampleScroll);
         content.add(Box.createVerticalStrut(12));
 
@@ -1019,13 +1089,14 @@ public final class ImportView extends JPanel {
             JLabel label = stepLabels.get(index);
             boolean current = index == active;
             boolean completed = index < active;
-            label.setBackground(current ? UiTokens.BRAND
-                    : completed ? UiTokens.BRAND_SOFT : UiTokens.CONTENT_BG);
-            label.setForeground(current ? Color.WHITE
-                    : completed ? UiTokens.BRAND : UiTokens.TEXT_TERTIARY);
+            label.setBackground(current ? UiTokens.BRAND_SOFT
+                    : completed ? UiTokens.INCOME_SOFT : UiTokens.ELEVATED_BG);
+            label.setForeground(current ? UiTokens.BRAND
+                    : completed ? UiTokens.INCOME : UiTokens.TEXT_TERTIARY);
             label.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(current ? UiTokens.BRAND : UiTokens.BORDER),
-                    BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+                    BorderFactory.createLineBorder(current ? UiTokens.BRAND
+                            : completed ? UiTokens.INCOME_BORDER : UiTokens.BORDER),
+                    BorderFactory.createEmptyBorder(9, 12, 9, 12)));
         }
         cancelButton.setVisible(stage != Stage.RESULT);
         updateControls();
@@ -1867,7 +1938,7 @@ public final class ImportView extends JPanel {
         gbc.weightx = gridx == 2 ? 0.2 : 0.4;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         if (component instanceof javax.swing.JComponent swingComponent) {
-            swingComponent.setPreferredSize(new Dimension(130, UiTokens.CONTROL_HEIGHT));
+            swingComponent.setPreferredSize(new Dimension(150, UiTokens.CONTROL_HEIGHT));
         }
         panel.add(component, gbc);
     }

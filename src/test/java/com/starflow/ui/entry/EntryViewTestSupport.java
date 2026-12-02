@@ -4,6 +4,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
@@ -15,18 +16,30 @@ public final class EntryViewTestSupport {
     private EntryViewTestSupport() {
     }
 
+    private static final List<String> FIELD_ROLES =
+            List.of("entry.amount", "entry.date", "entry.time", "entry.purpose");
+
     public static void setValidDraft(EntryView entryView) {
         setAmount(entryView, "12.30");
-        textFields(entryView).get(1).setText("2026-11-19");
-        textFields(entryView).get(3).setText("校园午餐");
+        textField(entryView, 1).setText("2026-11-19");
+        textField(entryView, 3).setText("校园午餐");
     }
 
     public static void setAmount(EntryView entryView, String amount) {
-        textFields(entryView).get(0).setText(amount);
+        textField(entryView, 0).setText(amount);
     }
 
     public static JTextField textField(EntryView entryView, int index) {
-        return textFields(entryView).get(index);
+        return namedTextField(entryView, FIELD_ROLES.get(index));
+    }
+
+    private static JTextField namedTextField(EntryView entryView, String name) {
+        for (JTextField field : textFields(entryView)) {
+            if (name.equals(field.getName())) {
+                return field;
+            }
+        }
+        throw new IllegalStateException("Named text field not found: " + name);
     }
 
     public static JTextArea textArea(EntryView entryView) {
