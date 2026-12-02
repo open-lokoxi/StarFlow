@@ -31,6 +31,22 @@ class DefaultBackgroundTaskExecutorTest {
     }
 
     @Test
+    void shutdownWaitsForInFlightWriteBeforeReturning() throws Exception {
+        DefaultBackgroundTaskExecutor executor = new DefaultBackgroundTaskExecutor();
+        CountDownLatch release = new CountDownLatch(1);
+        executor.submitWrite(() -> {
+            release.await(5, TimeUnit.SECONDS);
+            return null;
+        }, ignored -> { }, ignored -> { });
+        java.util.concurrent.CompletableFuture<Boolean> stopped = java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> executor.awaitWritesAndShutdown(Duration.ofSeconds(5)));
+        Thread.sleep(100);
+        assertFalse(stopped.isDone());
+        release.countDown();
+        assertTrue(stopped.get(5, TimeUnit.SECONDS));
+    }
+
+    @Test
     void reportsPendingWriteUntilTaskCompletes() throws Exception {
         DefaultBackgroundTaskExecutor executor = new DefaultBackgroundTaskExecutor();
         CountDownLatch release = new CountDownLatch(1);

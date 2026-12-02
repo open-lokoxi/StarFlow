@@ -247,7 +247,7 @@ class StarFlowWindowTest {
                 new DefaultMetadataUsageService(store), new DefaultEntryService(billService),
                 new DefaultBackgroundTaskExecutor(), testPreferencesStore(), new StubQueryService(),
                 new StubStatisticsService(), new StubImportService(),
-                new UnavailableAiCategoryAdvisor());
+                new UnavailableAiCategoryAdvisor(), new NoopInstanceLock());
     }
 
     private static UiPreferencesStore testPreferencesStore() {
@@ -264,6 +264,22 @@ class StarFlowWindowTest {
         };
     }
 
+
+    private static final class NoopInstanceLock implements com.starflow.bootstrap.InstanceLock {
+        @Override
+        public com.starflow.application.result.Result<Void> acquire() {
+            return new com.starflow.application.result.Result.Success<>(null);
+        }
+
+        @Override
+        public boolean isHeld() {
+            return true;
+        }
+
+        @Override
+        public void close() {
+        }
+    }
 
     private static final class MemoryRepository implements DataRepository {
         private AppData data;

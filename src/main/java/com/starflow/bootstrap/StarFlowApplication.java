@@ -36,9 +36,19 @@ public final class StarFlowApplication {
     }
 
     public static AppContext start(AppPaths paths, Clock clock) {
+        return start(paths, clock, new FileChannelInstanceLock(paths));
+    }
+
+    static AppContext start(AppPaths paths, Clock clock, InstanceLock instanceLock) {
         Objects.requireNonNull(paths, "paths");
         Objects.requireNonNull(clock, "clock");
         ensureDataDirectory(paths);
+        if (instanceLock != null) {
+            var acquired = instanceLock.acquire();
+            if (acquired instanceof com.starflow.application.result.Result.Failure<Void> failure) {
+                throw new StartupException(failure.code(), failure.message(), failure.technicalCause());
+            }
+        }
 
         JsonFileRepository repository = new JsonFileRepository(paths, new JacksonJsonCodec(), clock);
         AppData data = loadOrInitialize(paths, repository, clock);
@@ -63,7 +73,8 @@ public final class StarFlowApplication {
         AiCategoryAdvisor aiCategoryAdvisor = new UnavailableAiCategoryAdvisor();
         return new AppContext(snapshot, clock, paths, store, coordinator, billService,
                 metadataService, usageService, entryService, backgroundTaskExecutor,
-                uiPreferencesStore, queryService, statisticsService, importService, aiCategoryAdvisor);
+                uiPreferencesStore, queryService, statisticsService, importService, aiCategoryAdvisor,
+                instanceLock);
     }
 
     private static void ensureDataDirectory(AppPaths paths) {

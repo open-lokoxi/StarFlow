@@ -31,7 +31,8 @@ public record AppContext(
         QueryService queryService,
         StatisticsService statisticsService,
         ImportService importService,
-        AiCategoryAdvisor aiCategoryAdvisor) {
+        AiCategoryAdvisor aiCategoryAdvisor,
+        InstanceLock instanceLock) {
 
     public AppContext {
         Objects.requireNonNull(snapshot, "snapshot");
