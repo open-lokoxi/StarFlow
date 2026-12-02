@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -54,9 +55,25 @@ import com.starflow.domain.model.AppSnapshot;
 import com.starflow.domain.enums.BillType;
 import com.starflow.domain.enums.ViewMode;
 import com.starflow.domain.model.Bill;
+import com.starflow.application.importing.ImportBatchDecisionCommand;
+import com.starflow.application.importing.ImportBatchDecisionType;
+import com.starflow.application.importing.ImportColumnMapping;
+import com.starflow.application.importing.ImportCommitCommand;
+import com.starflow.application.importing.ImportDecisionState;
+import com.starflow.application.importing.ImportFileInfo;
+import com.starflow.application.importing.ImportFileType;
+import com.starflow.application.importing.ImportResult;
+import com.starflow.application.importing.ImportRowDraft;
+import com.starflow.application.importing.ImportRowEditCommand;
+import com.starflow.application.importing.ImportService;
+import com.starflow.application.importing.ImportSession;
+import com.starflow.application.importing.ImportSessionSummary;
+import com.starflow.application.importing.ParsedCsvPreview;
+import com.starflow.domain.enums.PaymentMethod;
 import com.starflow.support.DomainFixtures;
 import com.starflow.ui.bills.BillsPageState;
 import com.starflow.ui.bills.BillsView;
+import com.starflow.ui.importing.ImportView;
 import com.starflow.ui.navigation.PageId;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -160,6 +177,85 @@ class StarFlowWindowTest {
             });
             assertFalse(onEdt(() -> window.entryViewForTest().isEditing()));
         } finally {
+            onEdt(() -> {
+                window.disposeForTest();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void importPageIsRealViewAndBatchNavigationRestoresFilterAndAnchor() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        AppSnapshot snapshot = new AppSnapshot(1,
+                DomainFixtures.appData(DomainFixtures.category(), List.of(DomainFixtures.bill()),
+                        List.of(DomainFixtures.tag()), List.of(), DomainFixtures.settings()),
+                DomainFixtures.CLOCK);
+        Path dataDirectory = Path.of(System.getProperty("java.io.tmpdir"),
+                "starflow-window-import-view-test").toAbsolutePath();
+        AppPaths paths = new AppPaths(dataDirectory);
+        StarFlowWindow window = onEdt(() -> new StarFlowWindow(paths,
+                appContext(paths, snapshot), null, null, null, null, null, () -> 0, () -> 0));
+        try {
+            onEdt(() -> {
+                assertTrue(window.navigateForTest(PageId.IMPORT));
+                assertTrue(window.importViewForTest() instanceof ImportView);
+                assertFalse(window.importViewForTest().getComponentCount() == 1
+                        && window.importViewForTest().getComponent(0) instanceof javax.swing.JLabel);
+                return null;
+            });
+            UUID batchId = UUID.randomUUID();
+            LocalDate latest = LocalDate.of(2026, 11, 18);
+            java.lang.reflect.Method method = StarFlowWindow.class.getDeclaredMethod(
+                    "openImportedBatch", UUID.class, LocalDate.class);
+            method.setAccessible(true);
+            onEdt(() -> {
+                try {
+                    method.invoke(window, batchId, latest);
+                } catch (ReflectiveOperationException exception) {
+                    throw new AssertionError(exception);
+                }
+                return null;
+            });
+            BillsPageState state = onEdt(window.billsViewForTest()::captureState);
+            assertEquals(batchId, state.query().importBatchId());
+            assertEquals(latest, state.anchorDate());
+        } finally {
+            onEdt(() -> {
+                window.disposeForTest();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void closeWaitsForImportCommitBeforeDisposingWindow() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        AppSnapshot snapshot = new AppSnapshot(1,
+                DomainFixtures.appData(DomainFixtures.category(), List.of(),
+                        List.of(DomainFixtures.tag()), List.of(), DomainFixtures.settings()),
+                DomainFixtures.CLOCK);
+        Path dataDirectory = Path.of(System.getProperty("java.io.tmpdir"),
+                "starflow-window-import-close-test").toAbsolutePath();
+        AppPaths paths = new AppPaths(dataDirectory);
+        BlockingImportService blocking = new BlockingImportService(snapshot);
+        StarFlowWindow window = onEdt(() -> new StarFlowWindow(paths,
+                appContext(paths, snapshot, blocking), null, null, null, null, null, () -> 0, () -> 0));
+        try {
+            onEdt(() -> {
+                window.show();
+                window.navigateForTest(PageId.IMPORT);
+                window.importViewForTest().setPreviewSessionForTest(blocking.session);
+                window.importViewForTest().commitImport();
+                return null;
+            });
+            assertTrue(blocking.started.await(5, TimeUnit.SECONDS));
+            assertFalse(onEdt(window::requestCloseForTest));
+            assertTrue(onEdt(window::isDisplayableForTest));
+            blocking.release.countDown();
+            waitUntil(() -> !onEdt(window::isDisplayableForTest));
+        } finally {
+            blocking.release.countDown();
             onEdt(() -> {
                 window.disposeForTest();
                 return null;
@@ -272,6 +368,11 @@ class StarFlowWindowTest {
     }
 
     private static AppContext appContext(AppPaths paths, AppSnapshot snapshot) {
+        return appContext(paths, snapshot, new StubImportService());
+    }
+
+    private static AppContext appContext(AppPaths paths, AppSnapshot snapshot,
+                                         com.starflow.application.importing.ImportService importService) {
         SnapshotStore store = new SnapshotStore(snapshot);
         DataRepository repository = new MemoryRepository(snapshot.data());
         CommitCoordinator coordinator = new CommitCoordinator(
@@ -282,7 +383,7 @@ class StarFlowWindowTest {
                 billService, new DefaultMetadataService(coordinator, DomainFixtures.CLOCK),
                 new DefaultMetadataUsageService(store), new DefaultEntryService(billService),
                 new DefaultBackgroundTaskExecutor(), testPreferencesStore(), new StubQueryService(),
-                new StubStatisticsService(), new StubImportService(),
+                new StubStatisticsService(), importService,
                 new UnavailableAiCategoryAdvisor(), new NoopInstanceLock());
     }
 
@@ -300,6 +401,67 @@ class StarFlowWindowTest {
         };
     }
 
+
+    private static final class BlockingImportService implements ImportService {
+        private final CountDownLatch started = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+        private final ImportSession session;
+
+        private BlockingImportService(AppSnapshot snapshot) {
+            ImportFileInfo info = new ImportFileInfo(Path.of("C:/tmp/import.csv").toAbsolutePath(),
+                    "import.csv", 10L, com.starflow.domain.enums.BillSource.WECHAT,
+                    ImportFileType.CSV);
+            ImportRowDraft row = new ImportRowDraft("row-1", 6,
+                    List.of("2026-11-18", "支出", "12.50"), "2026-11-18", "12:10:00",
+                    com.starflow.domain.enums.BillType.EXPENSE, "12.50", 1250L, "午餐", "",
+                    PaymentMethod.WECHAT, "餐饮", DomainFixtures.category().id(), null,
+                    DomainFixtures.category().id(), true, ImportDecisionState.RESOLVED, "",
+                    false, "", false, "", false, true);
+            ImportSessionSummary summary = new ImportSessionSummary(1, 1, 0, 0, 0,
+                    0, 0, true, "");
+            this.session = new ImportSession(UUID.randomUUID(), snapshot.revision(), info,
+                    new ImportColumnMapping("交易时间", "金额(元)", "收/支", null, null, null, null, null),
+                    false, false, "", List.of(row), summary);
+        }
+
+        @Override
+        public Result<ParsedCsvPreview> inspectFile(Path filePath,
+                com.starflow.domain.enums.BillSource platform) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Result<ImportSession> buildPreview(AppSnapshot snapshot, ParsedCsvPreview parsed,
+                ImportColumnMapping confirmedMapping, boolean aiEnabled) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public ImportSession updateRow(AppSnapshot snapshot, ImportSession session,
+                ImportRowEditCommand edit) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public ImportSession applyBatchDecision(AppSnapshot snapshot, ImportSession session,
+                ImportBatchDecisionCommand decision) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Result<CommandSuccess<ImportResult>> commit(ImportCommitCommand command) {
+            started.countDown();
+            try {
+                if (!release.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("test did not release import commit");
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("import commit interrupted", exception);
+            }
+            return Result.Failure.of(ErrorCode.STORAGE_WRITE_FAILED, "test import failure");
+        }
+    }
 
     private static final class NoopInstanceLock implements com.starflow.bootstrap.InstanceLock {
         @Override
