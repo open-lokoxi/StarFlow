@@ -33,6 +33,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
@@ -76,12 +77,13 @@ public final class EntryView extends JPanel {
     private final JLabel tagError = errorLabel();
     private final JLabel status = new JLabel(DRAFT_NOT_SAVED_MESSAGE);
 
+    private final JLabel currencySymbol = new JLabel("¥");
     private final JTextField amountField = new JTextField();
     private final JTextField dateField = new JTextField();
     private final JTextField timeField = new JTextField();
     private final JTextField purposeField = new JTextField();
-    private final JCheckBox expenseType = new JCheckBox("支出", true);
-    private final JCheckBox incomeType = new JCheckBox("收入");
+    private final JCheckBox expenseType = createSegmentCheck("支出", true);
+    private final JCheckBox incomeType = createSegmentCheck("收入", false);
     private final JComboBox<CategoryChoice> categoryBox = new JComboBox<>();
     private final JPanel tagPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
     private final Map<UUID, JCheckBox> tagChecks = new LinkedHashMap<>();
@@ -89,6 +91,8 @@ public final class EntryView extends JPanel {
     private final JTextArea noteArea = new JTextArea(4, 30);
     private final JTextField aiInput = new JTextField();
     private final JButton parseAiButton = new JButton("解析");
+    private final JLabel aiResultLabel = new JLabel(
+            "交互演示，当前未接入真实模型。请直接使用下方表单录入。");
     private JPanel aiResultPanel;
     private final com.starflow.ui.component.EntryOverviewPanel overviewPanel;
     private final com.starflow.ui.component.ToastManager toast = new com.starflow.ui.component.ToastManager();
@@ -144,7 +148,7 @@ public final class EntryView extends JPanel {
 
     EntryView(Clock clock, Supplier<AppSnapshot> snapshotSource, EntryPresenter presenter,
               EntryDraftService draftService, ExecutorService backgroundExecutor) {
-        super(new BorderLayout(0, 16));
+        super(new BorderLayout(0, 14));
         overviewPanel = new com.starflow.ui.component.EntryOverviewPanel();
         this.clock = Objects.requireNonNull(clock, "clock");
         this.snapshotSource = Objects.requireNonNull(snapshotSource, "snapshotSource");
@@ -188,15 +192,24 @@ public final class EntryView extends JPanel {
         resetNewForm();
         JPanel center = new JPanel(new BorderLayout(24, 0));
         center.setOpaque(false);
-        center.add(body(), BorderLayout.CENTER);
+        center.add(mainColumn(), BorderLayout.CENTER);
         JScrollPane side = new JScrollPane(overviewPanel);
-        side.setPreferredSize(new Dimension(300, 0));
+        side.setPreferredSize(new Dimension(296, 0));
+        side.setMinimumSize(new Dimension(280, 0));
         side.setBorder(BorderFactory.createEmptyBorder());
-        side.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        side.setOpaque(false);
+        side.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        side.getViewport().setOpaque(false);
+        side.getViewport().setBackground(com.starflow.ui.theme.UiTokens.APP_BG);
+        side.getVerticalScrollBar().setUnitIncrement(18);
         center.add(side, BorderLayout.EAST);
-        add(header(), BorderLayout.NORTH);
         add(center, BorderLayout.CENTER);
-        add(statusBar(), BorderLayout.SOUTH);
+        aiInput.putClientProperty("JTextField.placeholderText",
+                "用一句话记一笔，例如“午餐 36 元，微信支付”");
+        aiInput.setToolTipText("AI 自然语言记账输入；当前版本仅展示入口，不伪造解析结果。");
+        parseAiButton.addActionListener(event -> showAiUnavailable());
+        aiResultLabel.setForeground(com.starflow.ui.theme.UiTokens.TEXT_TERTIARY);
+        aiResultLabel.setFont(com.starflow.ui.theme.UiTokens.uiFont(12, java.awt.Font.PLAIN));
         updateControlAvailability();
     }
 
@@ -562,127 +575,289 @@ public final class EntryView extends JPanel {
     }
 
     private JComponent header() {
-        JPanel header = new JPanel(new BorderLayout(0, 6));
+        JPanel header = new JPanel(new BorderLayout(0, 10));
         header.setOpaque(false);
-        titleLabel.setFont(com.starflow.ui.theme.UiTokens.uiFont(28, java.awt.Font.BOLD));
+        JPanel titles = new JPanel(new BorderLayout(0, 4));
+        titles.setOpaque(false);
+        titleLabel.setFont(com.starflow.ui.theme.UiTokens.uiFont(24, java.awt.Font.BOLD));
         titleLabel.setForeground(com.starflow.ui.theme.UiTokens.TEXT_PRIMARY);
         subtitleLabel.setFont(com.starflow.ui.theme.UiTokens.uiFont(13, java.awt.Font.PLAIN));
         subtitleLabel.setForeground(com.starflow.ui.theme.UiTokens.TEXT_SECONDARY);
-        header.add(titleLabel, BorderLayout.NORTH);
-        header.add(subtitleLabel, BorderLayout.CENTER);
+        titles.add(titleLabel, BorderLayout.NORTH);
+        titles.add(subtitleLabel, BorderLayout.CENTER);
+        header.add(titles, BorderLayout.NORTH);
+
+        JPanel aiBar = com.starflow.ui.component.UIComponents.roundedBox(
+                new BorderLayout(10, 0), 12,
+                com.starflow.ui.theme.UiTokens.ELEVATED_BG,
+                com.starflow.ui.theme.UiTokens.BORDER_STRONG,
+                false, new Insets(5, 10, 5, 8));
+        JPanel aiBadge = com.starflow.ui.component.UIComponents.roundedBox(
+                new BorderLayout(), 8,
+                com.starflow.ui.theme.UiTokens.BRAND_SOFT, null, false, new Insets(5, 6, 5, 6));
+        aiBadge.add(new JLabel(com.starflow.ui.component.UIComponents.brandStarIcon(
+                14, com.starflow.ui.theme.UiTokens.BRAND)), BorderLayout.CENTER);
+        aiBar.add(aiBadge, BorderLayout.WEST);
+
+        aiInput.setFont(com.starflow.ui.theme.UiTokens.uiFont(13, java.awt.Font.PLAIN));
+        aiInput.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+        aiInput.setOpaque(false);
+        aiInput.setMinimumSize(new Dimension(200, 32));
+        aiInput.setPreferredSize(new Dimension(520, 32));
+        aiBar.add(aiInput, BorderLayout.CENTER);
+
+        com.starflow.ui.component.UIComponents.styleSoftButton(parseAiButton);
+        parseAiButton.setPreferredSize(new Dimension(72, 32));
+        parseAiButton.setMinimumSize(new Dimension(72, 32));
+        aiBar.add(parseAiButton, BorderLayout.EAST);
+        header.add(aiBar, BorderLayout.CENTER);
+
+        JPanel noteRow = new JPanel(new BorderLayout());
+        noteRow.setOpaque(false);
+        noteRow.setBorder(BorderFactory.createEmptyBorder(2, 2, 0, 2));
+        noteRow.add(aiResultLabel, BorderLayout.WEST);
+        header.add(noteRow, BorderLayout.SOUTH);
         return header;
     }
 
+    private JComponent mainColumn() {
+        JPanel column = new JPanel(new BorderLayout(0, 12));
+        column.setOpaque(false);
+        column.add(header(), BorderLayout.NORTH);
+        column.add(body(), BorderLayout.CENTER);
+        column.add(bottomActionBar(), BorderLayout.SOUTH);
+        return column;
+    }
+
+    private void showAiUnavailable() {
+        aiResultLabel.setText("交互演示，当前未接入真实模型；未填充或保存任何内容。");
+        aiResultLabel.setForeground(com.starflow.ui.theme.UiTokens.BRAND);
+        toast.show(this, "AI 自然语言解析当前尚未开放");
+    }
+
     private JComponent body() {
-        JPanel wrapper = new JPanel(new BorderLayout(0, 14));
+        com.starflow.ui.component.UIComponents.ScrollablePanel wrapper =
+                com.starflow.ui.component.UIComponents.scrollablePanel(new BorderLayout(0, 14));
         wrapper.setOpaque(false);
-        wrapper.add(primaryEntryCard(), BorderLayout.NORTH);
-        wrapper.add(detailsCard(), BorderLayout.CENTER);
+        wrapper.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 4));
+        wrapper.add(entryFormCard(), BorderLayout.NORTH);
 
         JScrollPane scrollPane = new JScrollPane(wrapper);
         scrollPane.setBorder(BorderFactory.createEmptyBorder());
+        scrollPane.setOpaque(false);
+        scrollPane.getViewport().setOpaque(false);
         scrollPane.getViewport().setBackground(com.starflow.ui.theme.UiTokens.APP_BG);
         scrollPane.setBackground(com.starflow.ui.theme.UiTokens.APP_BG);
         scrollPane.getVerticalScrollBar().setUnitIncrement(18);
-        scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         return scrollPane;
     }
 
-    private JPanel primaryEntryCard() {
-        JPanel card = com.starflow.ui.component.UIComponents.card(new BorderLayout(0, 16));
-        JPanel head = new JPanel(new BorderLayout(0, 8));
-        head.setOpaque(false);
-        head.add(com.starflow.ui.component.UIComponents.sectionTitle("这笔是什么？"), BorderLayout.NORTH);
-        JPanel type = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        type.setOpaque(false);
+    private JPanel entryFormCard() {
+        JPanel card = com.starflow.ui.component.UIComponents.card(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridx = 0;
+        gbc.weightx = 1.0;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.anchor = GridBagConstraints.WEST;
+        int row = 0;
+
+        // 1. Segmented type control + manage metadata link
+        JPanel topRow = new JPanel(new BorderLayout(12, 0));
+        topRow.setOpaque(false);
+        JPanel segmented = com.starflow.ui.component.UIComponents.roundedBox(
+                new FlowLayout(FlowLayout.LEFT, 3, 0), 11,
+                com.starflow.ui.theme.UiTokens.SURFACE_MUTED,
+                com.starflow.ui.theme.UiTokens.BORDER, false, new Insets(3, 3, 3, 3));
         styleTypeBox(expenseType);
         styleTypeBox(incomeType);
-        type.add(expenseType);
-        type.add(incomeType);
-        head.add(type, BorderLayout.CENTER);
-        card.add(head, BorderLayout.NORTH);
+        segmented.add(expenseType);
+        segmented.add(incomeType);
+        topRow.add(segmented, BorderLayout.WEST);
 
-        JPanel amountBlock = new JPanel(new BorderLayout(0, 4));
+        com.starflow.ui.component.UIComponents.styleLinkButton(manageMetadataButton);
+        topRow.add(manageMetadataButton, BorderLayout.EAST);
+
+        gbc.gridy = row++;
+        gbc.insets = new Insets(0, 0, 14, 0);
+        card.add(topRow, gbc);
+
+        // 2. Amount block
+        JPanel amountBlock = new JPanel(new BorderLayout(0, 6));
         amountBlock.setOpaque(false);
-        JLabel amountLabel = com.starflow.ui.component.UIComponents.secondary("金额（元）");
+        amountBlock.add(com.starflow.ui.component.UIComponents.fieldLabel("金额（元）"), BorderLayout.NORTH);
+        JPanel amountBox = com.starflow.ui.component.UIComponents.roundedBox(
+                new BorderLayout(8, 0), 13,
+                com.starflow.ui.theme.UiTokens.ELEVATED_BG,
+                com.starflow.ui.theme.UiTokens.BORDER_STRONG, false, new Insets(8, 14, 8, 14));
+        currencySymbol.setFont(com.starflow.ui.theme.UiTokens.numberFont(26, java.awt.Font.BOLD));
+        currencySymbol.setForeground(com.starflow.ui.theme.UiTokens.EXPENSE);
+        amountBox.add(currencySymbol, BorderLayout.WEST);
         amountField.setName("entry.amount");
-        amountField.setFont(com.starflow.ui.theme.UiTokens.numberFont(34, java.awt.Font.BOLD));
-        amountField.setHorizontalAlignment(SwingConstants.RIGHT);
+        amountField.setFont(com.starflow.ui.theme.UiTokens.numberFont(32, java.awt.Font.BOLD));
+        amountField.setHorizontalAlignment(SwingConstants.LEFT);
+        amountField.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
+        amountField.setOpaque(false);
         amountField.putClientProperty("JTextField.placeholderText", "0.00");
-        amountField.setPreferredSize(new Dimension(280, 64));
-        amountBlock.add(amountLabel, BorderLayout.NORTH);
-        amountBlock.add(amountField, BorderLayout.CENTER);
+        amountField.setPreferredSize(new Dimension(240, 44));
+        amountBox.add(amountField, BorderLayout.CENTER);
+        amountBlock.add(amountBox, BorderLayout.CENTER);
         amountBlock.add(amountError, BorderLayout.SOUTH);
-        card.add(amountBlock, BorderLayout.CENTER);
 
-        JPanel purposeBlock = new JPanel(new BorderLayout(0, 4));
-        purposeBlock.setOpaque(false);
-        purposeBlock.add(com.starflow.ui.component.UIComponents.secondary("用途"), BorderLayout.NORTH);
+        gbc.gridy = row++;
+        gbc.insets = new Insets(0, 0, 14, 0);
+        card.add(amountBlock, gbc);
+
+        // 3. Purpose
         purposeField.setName("entry.purpose");
-        purposeField.setFont(com.starflow.ui.theme.UiTokens.uiFont(16, java.awt.Font.PLAIN));
+        purposeField.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.PLAIN));
+        purposeField.setPreferredSize(new Dimension(240, com.starflow.ui.theme.UiTokens.CONTROL_HEIGHT));
         purposeField.putClientProperty("JTextField.placeholderText", "例如：和同学吃午饭");
-        purposeBlock.add(purposeField, BorderLayout.CENTER);
-        purposeBlock.add(purposeError, BorderLayout.SOUTH);
-        card.add(purposeBlock, BorderLayout.SOUTH);
-        return card;
-    }
+        gbc.gridy = row++;
+        gbc.insets = new Insets(0, 0, 14, 0);
+        card.add(fieldBlock("用途", purposeField, purposeError), gbc);
 
-    private JPanel detailsCard() {
-        JPanel card = com.starflow.ui.component.UIComponents.card(new BorderLayout(0, 14));
-        card.add(com.starflow.ui.component.UIComponents.sectionTitle("分类与补充信息"), BorderLayout.NORTH);
+        // 4. Category
+        categoryBox.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.PLAIN));
+        categoryBox.setPreferredSize(new Dimension(240, com.starflow.ui.theme.UiTokens.CONTROL_HEIGHT));
+        gbc.gridy = row++;
+        gbc.insets = new Insets(0, 0, 14, 0);
+        card.add(fieldBlock("分类（必选）", categoryBox, categoryError), gbc);
 
-        JPanel form = new JPanel(new GridBagLayout());
-        form.setOpaque(false);
-        GridBagConstraints constraints = new GridBagConstraints();
-        constraints.insets = new Insets(5, 6, 5, 6);
-        constraints.anchor = GridBagConstraints.WEST;
-        constraints.fill = GridBagConstraints.HORIZONTAL;
-
-        int row = 0;
-        row = addField(form, constraints, row, "分类（必选）", categoryBox);
-        row = addField(form, constraints, row, "", categoryError);
-        row = addField(form, constraints, row, "标签（最多10个）", new JScrollPane(tagPanel));
-        row = addField(form, constraints, row, "", tagError);
+        // 5. Date & Optional Time (2-column)
         dateField.setName("entry.date");
+        dateField.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.PLAIN));
+        dateField.setPreferredSize(new Dimension(160, com.starflow.ui.theme.UiTokens.CONTROL_HEIGHT));
         timeField.setName("entry.time");
-        row = addField(form, constraints, row, "日期（yyyy-MM-dd）", dateField);
-        row = addField(form, constraints, row, "", dateError);
-        row = addField(form, constraints, row, "时间（可选，HH:mm:ss）", timeField);
-        row = addField(form, constraints, row, "", timeError);
-        row = addField(form, constraints, row, "支付方式", paymentBox);
-        row = addField(form, constraints, row, "备注", new JScrollPane(noteArea));
-        row = addField(form, constraints, row, "", noteError);
+        timeField.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.PLAIN));
+        timeField.setPreferredSize(new Dimension(160, com.starflow.ui.theme.UiTokens.CONTROL_HEIGHT));
+        timeField.putClientProperty("JTextField.placeholderText", "仅日期（可选，如 12:30:00）");
+        JPanel dateTimeRow = new JPanel(new java.awt.GridLayout(1, 2, 16, 0));
+        dateTimeRow.setOpaque(false);
+        dateTimeRow.add(fieldBlock("日期（yyyy-MM-dd）", dateField, dateError));
+        dateTimeRow.add(fieldBlock("时间（可选）", timeField, timeError));
+        gbc.gridy = row++;
+        gbc.insets = new Insets(0, 0, 14, 0);
+        card.add(dateTimeRow, gbc);
 
-        JPanel actions = new JPanel(new BorderLayout(10, 0));
-        actions.setOpaque(false);
-        JPanel secondaryActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        secondaryActions.setOpaque(false);
-        secondaryActions.add(manageMetadataButton);
-        secondaryActions.add(validateButton);
-        secondaryActions.add(retryCleanupButton);
-        actions.add(secondaryActions, BorderLayout.WEST);
-        saveButton.setPreferredSize(new Dimension(168, 42));
-        actions.add(saveButton, BorderLayout.EAST);
-        constraints.gridx = 0;
-        constraints.gridy = row;
-        constraints.gridwidth = 2;
-        constraints.weightx = 1;
-        constraints.insets = new Insets(16, 6, 0, 6);
-        form.add(actions, constraints);
+        // 6. Tags
+        tagPanel.setOpaque(false);
+        JPanel tagBox = com.starflow.ui.component.UIComponents.roundedBox(
+                new BorderLayout(), 10,
+                com.starflow.ui.theme.UiTokens.ELEVATED_BG,
+                com.starflow.ui.theme.UiTokens.BORDER_STRONG, false, new Insets(6, 10, 6, 10));
+        tagBox.setMinimumSize(new Dimension(200, 42));
+        tagBox.add(tagPanel, BorderLayout.CENTER);
+        gbc.gridy = row++;
+        gbc.insets = new Insets(0, 0, 14, 0);
+        card.add(fieldBlock("标签（最多 10 个）", tagBox, tagError), gbc);
 
-        card.add(form, BorderLayout.CENTER);
-        card.add(statusBar(), BorderLayout.SOUTH);
+        // 7. Payment method
+        paymentBox.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.PLAIN));
+        paymentBox.setPreferredSize(new Dimension(240, com.starflow.ui.theme.UiTokens.CONTROL_HEIGHT));
+        gbc.gridy = row++;
+        gbc.insets = new Insets(0, 0, 14, 0);
+        card.add(fieldBlock("支付方式", paymentBox, null), gbc);
+
+        // 8. Note
+        noteArea.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.PLAIN));
+        noteArea.setLineWrap(true);
+        noteArea.setWrapStyleWord(true);
+        noteArea.putClientProperty("JTextArea.placeholderText", "补充说明（可选）");
+        JScrollPane noteScroll = new JScrollPane(noteArea);
+        noteScroll.setPreferredSize(new Dimension(240, 76));
+        noteScroll.setBorder(BorderFactory.createLineBorder(com.starflow.ui.theme.UiTokens.BORDER_STRONG));
+        gbc.gridy = row++;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        card.add(fieldBlock("备注", noteScroll, noteError), gbc);
+
         return card;
     }
 
-    private static void styleTypeBox(JCheckBox box) {
-        box.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.BOLD));
-        box.setBorder(BorderFactory.createEmptyBorder(9, 18, 9, 18));
-        box.setOpaque(true);
-        box.setBackground(box.isSelected() ? com.starflow.ui.theme.UiTokens.BRAND_SOFT
-                : com.starflow.ui.theme.UiTokens.ELEVATED_BG);
-        box.setForeground(box.isSelected() ? com.starflow.ui.theme.UiTokens.BRAND
+    private JPanel bottomActionBar() {
+        JPanel bar = com.starflow.ui.component.UIComponents.roundedBox(
+                new BorderLayout(12, 0), 14,
+                com.starflow.ui.theme.UiTokens.ELEVATED_BG,
+                com.starflow.ui.theme.UiTokens.BORDER, false, new Insets(10, 16, 10, 16));
+
+        status.setFont(com.starflow.ui.theme.UiTokens.uiFont(12, java.awt.Font.PLAIN));
+        status.setForeground(com.starflow.ui.theme.UiTokens.TEXT_SECONDARY);
+        JPanel statusWrap = com.starflow.ui.component.UIComponents.roundedBox(
+                new FlowLayout(FlowLayout.LEFT, 0, 0), 999,
+                com.starflow.ui.theme.UiTokens.SURFACE_MUTED, null, false, new Insets(4, 12, 4, 12));
+        statusWrap.add(status);
+        bar.add(statusWrap, BorderLayout.WEST);
+
+        JPanel rightActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rightActions.setOpaque(false);
+        com.starflow.ui.component.UIComponents.styleGhostButton(retryCleanupButton);
+        retryCleanupButton.setVisible(cleanupPending);
+        com.starflow.ui.component.UIComponents.styleSecondaryButton(validateButton);
+        saveButton.setPreferredSize(new Dimension(112, 36));
+        rightActions.add(retryCleanupButton);
+        rightActions.add(validateButton);
+        rightActions.add(saveButton);
+        bar.add(rightActions, BorderLayout.EAST);
+        return bar;
+    }
+
+    private static JPanel fieldBlock(String label, JComponent control, JLabel error) {
+        JPanel block = new JPanel(new BorderLayout(0, 5));
+        block.setOpaque(false);
+        block.add(com.starflow.ui.component.UIComponents.fieldLabel(label), BorderLayout.NORTH);
+        block.add(control, BorderLayout.CENTER);
+        if (error != null) {
+            error.setFont(com.starflow.ui.theme.UiTokens.uiFont(12, java.awt.Font.PLAIN));
+            block.add(error, BorderLayout.SOUTH);
+        }
+        return block;
+    }
+
+    private static JCheckBox createSegmentCheck(String text, boolean selected) {
+        JCheckBox box = new JCheckBox(text, selected) {
+            @Override
+            protected void paintComponent(java.awt.Graphics g0) {
+                java.awt.Graphics2D g = (java.awt.Graphics2D) g0.create();
+                try {
+                    g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                            java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                    if (isSelected()) {
+                        g.setColor(com.starflow.ui.theme.UiTokens.ELEVATED_BG);
+                        g.fillRoundRect(0, 0, getWidth(), getHeight(), 9, 9);
+                    }
+                } finally {
+                    g.dispose();
+                }
+                super.paintComponent(g0);
+            }
+        };
+        box.setIcon(new javax.swing.Icon() {
+            @Override public void paintIcon(java.awt.Component c, java.awt.Graphics g, int x, int y) { }
+            @Override public int getIconWidth() { return 0; }
+            @Override public int getIconHeight() { return 0; }
+        });
+        box.setOpaque(false);
+        box.setContentAreaFilled(false);
+        box.setFocusPainted(false);
+        box.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        box.setHorizontalAlignment(SwingConstants.CENTER);
+        return box;
+    }
+
+    private void styleTypeBox(JCheckBox box) {
+        boolean selected = box.isSelected();
+        boolean isExpense = box == expenseType;
+        box.setFont(com.starflow.ui.theme.UiTokens.uiFont(13,
+                selected ? java.awt.Font.BOLD : java.awt.Font.PLAIN));
+        box.setBorder(BorderFactory.createEmptyBorder(6, 20, 6, 20));
+        box.setForeground(selected
+                ? (isExpense ? com.starflow.ui.theme.UiTokens.EXPENSE
+                : com.starflow.ui.theme.UiTokens.INCOME)
                 : com.starflow.ui.theme.UiTokens.TEXT_SECONDARY);
+        currencySymbol.setForeground(currentType() == BillType.INCOME
+                ? com.starflow.ui.theme.UiTokens.INCOME
+                : com.starflow.ui.theme.UiTokens.EXPENSE);
+        box.repaint();
     }
 
     private static int addPairField(JPanel form, GridBagConstraints constraints, int row,
@@ -1099,6 +1274,10 @@ public final class EntryView extends JPanel {
                 tagPanel.add(check);
             }
         }
+        if (tagChecks.isEmpty()) {
+            JLabel empty = com.starflow.ui.component.UIComponents.tertiary("暂无可用标签，可在右上角“管理分类和标签”中添加");
+            tagPanel.add(empty);
+        }
         tagPanel.revalidate();
         tagPanel.repaint();
         validateTagLimit();
@@ -1109,7 +1288,14 @@ public final class EntryView extends JPanel {
         paymentBox.removeAllItems();
         paymentBox.addItem(new PaymentChoice("未选择", null));
         for (PaymentMethod method : PaymentMethod.values()) {
-            paymentBox.addItem(new PaymentChoice(method.name(), method));
+            String label = switch (method) {
+                case WECHAT -> "微信";
+                case ALIPAY -> "支付宝";
+                case BANK_CARD -> "银行卡";
+                case CASH -> "现金";
+                case OTHER -> "其他";
+            };
+            paymentBox.addItem(new PaymentChoice(label, method));
         }
         setSelectedPayment(selected);
     }
@@ -1244,6 +1430,7 @@ public final class EntryView extends JPanel {
         saveButton.setEnabled(enabled && presenter != null);
         manageMetadataButton.setEnabled(enabled && manageMetadataAction != null);
         retryCleanupButton.setEnabled(!busy && cleanupPending);
+        retryCleanupButton.setVisible(cleanupPending);
     }
 
     private void setFormEnabled(boolean enabled) {

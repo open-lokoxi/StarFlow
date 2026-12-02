@@ -1,8 +1,12 @@
 package com.starflow.ui.component;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Insets;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.util.ArrayList;
@@ -12,9 +16,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
-import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.Timer;
@@ -33,9 +35,12 @@ public final class TagInput extends JPanel {
     private Runnable changed = () -> { };
 
     public TagInput() {
-        super(new BorderLayout(0, 6));
+        super(new BorderLayout(0, 4));
         setOpaque(false);
         chips.setOpaque(false);
+        chips.setVisible(false);
+        input.setFont(UiTokens.uiFont(13, Font.PLAIN));
+        input.setPreferredSize(new Dimension(180, UiTokens.CONTROL_HEIGHT));
         input.putClientProperty("JTextField.placeholderText", "输入标签…");
         input.addActionListener(event -> addTypedTag());
         input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
@@ -48,7 +53,6 @@ public final class TagInput extends JPanel {
         });
         add(chips, BorderLayout.NORTH);
         add(input, BorderLayout.CENTER);
-        setPreferredSize(new Dimension(300, 76));
     }
 
     public void setTags(List<Tag> tags) {
@@ -78,9 +82,9 @@ public final class TagInput extends JPanel {
         if (query.isEmpty() || selectedIds.size() >= MAX_TAGS) {
             return;
         }
-        tags.stream().filter(tag -> tag.enabled())
+        tags.stream().filter(Tag::enabled)
                 .filter(tag -> tag.name().toLowerCase(Locale.ROOT).equals(query))
-                .findFirst().ifPresentOrElse(this::select, () -> refreshCandidates());
+                .findFirst().ifPresentOrElse(this::select, this::refreshCandidates);
     }
 
     private void select(Tag tag) {
@@ -110,11 +114,18 @@ public final class TagInput extends JPanel {
             Tag tag = tags.stream().filter(value -> value.id().equals(id)).findFirst().orElse(null);
             String name = tag == null ? "已删除标签" : tag.name();
             JButton chip = new JButton(name + " ×");
-            chip.setFont(UiTokens.uiFont(12, java.awt.Font.PLAIN));
+            chip.setFont(UiTokens.uiFont(12, Font.PLAIN));
+            chip.setForeground(UiTokens.TEXT_PRIMARY);
+            chip.setBackground(new Color(0xF2F4F8));
+            chip.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            chip.setMargin(new Insets(2, 9, 2, 9));
+            chip.putClientProperty("FlatLaf.style",
+                    "arc: 999; background: #F2F4F8; borderColor: #E5E5EA; hoverBackground: #FFE5E3; hoverForeground: #D92D20");
             chip.setFocusable(true);
             chip.addActionListener(event -> remove(id));
             chips.add(chip);
         }
+        chips.setVisible(!seen.isEmpty());
         chips.revalidate();
         chips.repaint();
         input.putClientProperty("JTextField.placeholderText",
@@ -122,7 +133,6 @@ public final class TagInput extends JPanel {
     }
 
     private void refreshCandidates() {
-        // 候选列表由页面或后续 popup 复用；此处只做输入停稳与显式选择保护。
         settle.stop();
     }
 }
