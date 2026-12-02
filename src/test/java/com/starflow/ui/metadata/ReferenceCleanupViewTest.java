@@ -181,6 +181,15 @@ class ReferenceCleanupViewTest {
         }
 
         @Override
+        public java.util.Map<UUID, Integer> allCategoryUsageCounts() {
+            return java.util.Map.of();
+        }
+
+        @Override
+        public java.util.Map<UUID, Integer> allTagUsageCounts() {
+            return java.util.Map.of();
+        }
+
         public DisabledReferenceReport disabledReferenceReport() {
             if (failure != null) {
                 throw failure;

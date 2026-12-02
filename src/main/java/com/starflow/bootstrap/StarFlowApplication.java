@@ -11,8 +11,17 @@ import com.starflow.application.bill.DefaultBillService;
 import com.starflow.application.commit.CommitCoordinator;
 import com.starflow.application.commit.SnapshotStore;
 import com.starflow.application.entry.DefaultEntryService;
+import com.starflow.application.importing.AiCategoryAdvisor;
+import com.starflow.application.importing.ImportService;
+import com.starflow.application.importing.StubImportService;
+import com.starflow.application.importing.UnavailableAiCategoryAdvisor;
 import com.starflow.application.metadata.DefaultMetadataService;
 import com.starflow.application.metadata.DefaultMetadataUsageService;
+import com.starflow.application.preferences.UiPreferencesStore;
+import com.starflow.application.query.QueryService;
+import com.starflow.application.query.StubQueryService;
+import com.starflow.application.statistics.StubStatisticsService;
+import com.starflow.application.statistics.StatisticsService;
 import com.starflow.application.persistence.DataRepository;
 import com.starflow.application.persistence.StorageException;
 import com.starflow.application.result.ErrorCode;
@@ -20,6 +29,7 @@ import com.starflow.domain.model.AppData;
 import com.starflow.domain.model.AppSnapshot;
 import com.starflow.infrastructure.persistence.JacksonJsonCodec;
 import com.starflow.infrastructure.persistence.JsonFileRepository;
+import com.starflow.infrastructure.persistence.JsonUiPreferencesStore;
 
 public final class StarFlowApplication {
     private StarFlowApplication() {
@@ -45,8 +55,15 @@ public final class StarFlowApplication {
         DefaultMetadataService metadataService = new DefaultMetadataService(coordinator, clock);
         DefaultMetadataUsageService usageService = new DefaultMetadataUsageService(store);
         DefaultEntryService entryService = new DefaultEntryService(billService);
+        BackgroundTaskExecutor backgroundTaskExecutor = new DefaultBackgroundTaskExecutor();
+        UiPreferencesStore uiPreferencesStore = new JsonUiPreferencesStore(paths);
+        QueryService queryService = new StubQueryService();
+        StatisticsService statisticsService = new StubStatisticsService();
+        ImportService importService = new StubImportService();
+        AiCategoryAdvisor aiCategoryAdvisor = new UnavailableAiCategoryAdvisor();
         return new AppContext(snapshot, clock, paths, store, coordinator, billService,
-                metadataService, usageService, entryService);
+                metadataService, usageService, entryService, backgroundTaskExecutor,
+                uiPreferencesStore, queryService, statisticsService, importService, aiCategoryAdvisor);
     }
 
     private static void ensureDataDirectory(AppPaths paths) {

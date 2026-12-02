@@ -1,7 +1,7 @@
 package com.starflow.application.result;
 
 /**
- * 应用层错误码。存储异常在提交边界转换，其他层不依赖异常消息判断错误。
+ * 应用层统一错误码。错误文案由 UI 的 ErrorMessageMapper 集中翻译。
  */
 public enum ErrorCode {
     VALIDATION_ERROR,
@@ -10,10 +10,12 @@ public enum ErrorCode {
     STALE_SNAPSHOT,
     SUBMISSION_CONFLICT,
     UNSUPPORTED_FORMAT,
+    UNSUPPORTED_FILE_TYPE,
     IMPORT_PREVIEW_STALE,
     STORAGE_READ_FAILED,
     STORAGE_WRITE_FAILED,
     UNSUPPORTED_VERSION,
+    UNSUPPORTED_SCHEMA_VERSION,
     INSTANCE_LOCKED,
     BUSY,
     INTERNAL_ERROR

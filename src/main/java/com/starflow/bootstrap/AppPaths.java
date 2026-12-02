@@ -53,6 +53,9 @@ public record AppPaths(Path dataDirectory) {
         return dataDirectory.resolve("app.lock");
     }
 
+    public Path uiPreferencesFile() {
+        return dataDirectory.resolve("ui-preferences.json");
+    }
     public Path draftFile() {
         return dataDirectory.resolve("draft.json");
     }

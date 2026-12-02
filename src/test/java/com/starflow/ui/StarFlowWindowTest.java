@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import com.starflow.bootstrap.AppContext;
 import com.starflow.bootstrap.AppPaths;
+import com.starflow.bootstrap.DefaultBackgroundTaskExecutor;
 import com.starflow.application.bill.DefaultBillService;
 import com.starflow.application.bill.BillService;
 import com.starflow.application.bill.CreateBillCommand;
@@ -31,6 +32,12 @@ import com.starflow.application.commit.CommitCoordinator;
 import com.starflow.application.commit.DataChangedListener;
 import com.starflow.application.commit.SnapshotStore;
 import com.starflow.application.entry.DefaultEntryService;
+import com.starflow.application.importing.StubImportService;
+import com.starflow.application.importing.UnavailableAiCategoryAdvisor;
+import com.starflow.application.preferences.UiPreferences;
+import com.starflow.application.preferences.UiPreferencesStore;
+import com.starflow.application.query.StubQueryService;
+import com.starflow.application.statistics.StubStatisticsService;
 import com.starflow.application.metadata.DefaultMetadataService;
 import com.starflow.application.metadata.DefaultMetadataUsageService;
 import com.starflow.application.persistence.DataRepository;
@@ -237,8 +244,26 @@ class StarFlowWindowTest {
                 store, coordinator, DomainFixtures.CLOCK);
         return new AppContext(snapshot, DomainFixtures.CLOCK, paths, store, coordinator,
                 billService, new DefaultMetadataService(coordinator, DomainFixtures.CLOCK),
-                new DefaultMetadataUsageService(store), new DefaultEntryService(billService));
+                new DefaultMetadataUsageService(store), new DefaultEntryService(billService),
+                new DefaultBackgroundTaskExecutor(), testPreferencesStore(), new StubQueryService(),
+                new StubStatisticsService(), new StubImportService(),
+                new UnavailableAiCategoryAdvisor());
     }
+
+    private static UiPreferencesStore testPreferencesStore() {
+        return new UiPreferencesStore() {
+            @Override
+            public UiPreferences load() {
+                return UiPreferences.defaults();
+            }
+
+            @Override
+            public com.starflow.application.result.Result<Void> save(UiPreferences preferences) {
+                return new com.starflow.application.result.Result.Success<>(null);
+            }
+        };
+    }
+
 
     private static final class MemoryRepository implements DataRepository {
         private AppData data;

@@ -17,6 +17,7 @@
         <jackson.version>2.21.8</jackson.version>
         <commons-csv.version>1.14.1</commons-csv.version>
         <junit.version>6.1.3</junit.version>
+        <flatlaf.version>3.8</flatlaf.version>
     </properties>
 
     <dependencyManagement>
@@ -51,6 +52,16 @@
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-csv</artifactId>
             <version>${commons-csv.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.formdev</groupId>
+            <artifactId>flatlaf</artifactId>
+            <version>${flatlaf.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.formdev</groupId>
+            <artifactId>flatlaf-extras</artifactId>
+            <version>${flatlaf.version}</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
