@@ -10,7 +10,11 @@ public sealed interface Result<T> permits Result.Success, Result.Failure {
 
     record Success<T>(T value) implements Result<T> {
         public Success {
-            Objects.requireNonNull(value, "value");
+            // Void 成功结果允许携带 null。
+        }
+
+        public static <T> Success<T> of(T value) {
+            return new Success<>(value);
         }
     }
 

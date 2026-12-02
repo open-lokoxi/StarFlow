@@ -47,8 +47,10 @@ class StarFlowApplicationTest {
         assertNotNull(context.metadataService());
         assertNotNull(context.entryService());
 
+        closeContext(context);
         AppContext restarted = StarFlowApplication.start(paths, DomainFixtures.CLOCK);
         assertEquals(context.snapshot().data(), restarted.snapshot().data());
+        closeContext(restarted);
     }
 
     @Test
@@ -76,6 +78,7 @@ class StarFlowApplicationTest {
         EntryService.EntrySubmission submission = successValue(submitted);
         assertNotNull(submission.billId());
 
+        closeContext(context);
         AppContext restarted = StarFlowApplication.start(paths, DomainFixtures.CLOCK);
         assertEquals(1, restarted.snapshot().data().bills().size());
         Bill bill = restarted.snapshot().data().bills().getFirst();
@@ -88,6 +91,7 @@ class StarFlowApplicationTest {
         CommandSuccess<Bill> value = successValue(repeated);
         assertFalse(value.committed());
         assertEquals(bill.id(), value.value().id());
+        closeContext(restarted);
     }
 
     @Test
@@ -117,7 +121,8 @@ class StarFlowApplicationTest {
     @Test
     void corruptMainIsNotOverwrittenOrAutoRecovered() throws Exception {
         AppPaths paths = new AppPaths(directory);
-        StarFlowApplication.start(paths, DomainFixtures.CLOCK);
+        AppContext context = StarFlowApplication.start(paths, DomainFixtures.CLOCK);
+        closeContext(context);
         Files.writeString(paths.dataFile(), "{broken");
 
         StartupException exception = assertThrows(StartupException.class,
@@ -125,6 +130,12 @@ class StarFlowApplicationTest {
 
         assertEquals(ErrorCode.STORAGE_READ_FAILED, exception.code());
         assertEquals("{broken", Files.readString(paths.dataFile()));
+    }
+
+    private static void closeContext(AppContext context) {
+        if (context.instanceLock() != null) {
+            context.instanceLock().close();
+        }
     }
 
     @SuppressWarnings("unchecked")

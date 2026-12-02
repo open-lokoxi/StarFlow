@@ -27,7 +27,7 @@
 | Apache Commons CSV | 1.14.1；仅引入依赖，尚无平台适配器 |
 | JUnit Jupiter | BOM 6.1.3，仅用于测试 |
 
-版本集中在 `pom.xml`；没有引入 JavaFX、第三方主题库或 Excel 库。构建插件版本也已显式固定。首轮构建需要联网下载 Maven 和依赖，后续使用本地缓存；无全局 Maven 安装操作。
+版本集中在 `pom.xml`；未引入 JavaFX 或 Excel 库；Swing 主题与 SVG 图标按整改契约使用 FlatLaf 与 flatlaf-extras。构建插件版本也已显式固定。首轮构建需要联网下载 Maven 和依赖，后续使用本地缓存；无全局 Maven 安装操作。
 
 ## 新成员首次准备
 
@@ -94,7 +94,7 @@ java -jar .\target\starflow-0.1.0-SNAPSHOT.jar "--data-dir=<你的用户目录>\
 | Git 规范 | [docs/git-workflow.md](docs/git-workflow.md) | 分支、提交、暂存、评审和合并 |
 | 变更评审模板 | [docs/templates/change-request.md](docs/templates/change-request.md) | 平台无关，提交评审时填写 |
 | 第一版线框图 | [docs/design/wireframes/](docs/design/wireframes/README.md) | 已提交 SVG 源文件与 PNG 预览；页面细节仍需实现时核对 |
-| 网页原型 | [docs/design/frontend-prototype/](docs/design/frontend-prototype/README.md) | 后续提供 |
+| 网页原型 | [docs/design/frontend-prototype/](docs/design/frontend-prototype/README.md) | 已提交，作为视觉与交互参考 |
 | 脱敏导入样本 | [docs/import-samples/](docs/import-samples/README.md) | 后续提供，样本默认不纳入 Git |
 | 导入支持说明 | [docs/import-formats.md](docs/import-formats.md) | 当前不支持任何导入格式 |
 

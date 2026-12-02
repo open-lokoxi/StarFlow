@@ -86,6 +86,25 @@ public final class DefaultMetadataUsageService implements MetadataUsageService {
         return new DisabledReferenceReport(affected, disabledCategories, disabledTags);
     }
 
+    @Override
+    public java.util.Map<UUID, Integer> allCategoryUsageCounts() {
+        java.util.Map<UUID, Integer> counts = new java.util.HashMap<>();
+        for (Bill bill : snapshotStore.current().data().bills()) {
+            counts.merge(bill.categoryId(), 1, Integer::sum);
+        }
+        return java.util.Map.copyOf(counts);
+    }
+
+    @Override
+    public java.util.Map<UUID, Integer> allTagUsageCounts() {
+        java.util.Map<UUID, Integer> counts = new java.util.HashMap<>();
+        for (Bill bill : snapshotStore.current().data().bills()) {
+            for (UUID tagId : bill.tagIds()) {
+                counts.merge(tagId, 1, Integer::sum);
+            }
+        }
+        return java.util.Map.copyOf(counts);
+    }
     private static List<Bill> bills(AppSnapshot snapshot) {
         return snapshot.data().bills().stream().sorted(BILL_ORDER).toList();
     }

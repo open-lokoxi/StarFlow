@@ -71,6 +71,24 @@ public final class JsonFileRepository implements DataRepository {
         }
     }
 
+    /** 在恢复弹窗展示前读取并校验备份时间，不改变任何文件。 */
+    public java.time.LocalDateTime backupSavedAt() {
+        Path backup = paths.backupFile();
+        if (!fileOperations.exists(backup)) {
+            throw new StorageException(StorageException.StorageFailure.RECOVERY_NOT_AVAILABLE,
+                    "没有可用的备份文件。");
+        }
+        try {
+            return decode(fileOperations.readString(backup)).savedAt();
+        } catch (IOException exception) {
+            throw new StorageException(StorageException.StorageFailure.READ_FAILED,
+                    "无法读取备份账本文件。", exception);
+        } catch (RuntimeException exception) {
+            throw new StorageException(StorageException.StorageFailure.INVALID_DATA,
+                    false, "备份账本文件无效。", exception);
+        }
+    }
+
     @Override
     public LoadResult recoverBackup() {
         Path backup = paths.backupFile();

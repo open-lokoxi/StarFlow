@@ -3,36 +3,37 @@ package com.starflow.ui;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Dimension;
-import java.awt.GridLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.IntSupplier;
 
 import javax.swing.BorderFactory;
-import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
 import com.starflow.application.bill.BillService;
 import com.starflow.application.commit.DataChanged;
 import com.starflow.application.commit.DataChangedListener;
+import com.starflow.application.query.BillQuery;
 import com.starflow.application.entry.EntryDraftService;
 import com.starflow.application.metadata.DisabledReferenceReport;
 import com.starflow.application.metadata.MetadataService;
 import com.starflow.application.metadata.MetadataUsageService;
 import com.starflow.bootstrap.AppContext;
 import com.starflow.bootstrap.AppPaths;
+import com.starflow.application.preferences.UiPreferences;
 import com.starflow.domain.model.AppSnapshot;
 import com.starflow.domain.model.Bill;
+import com.starflow.ui.bills.BillsPageState;
 import com.starflow.ui.bills.BillsView;
 import com.starflow.ui.entry.EntryPresenter;
 import com.starflow.ui.entry.EntryView;
@@ -47,9 +48,10 @@ public final class StarFlowWindow {
     private final JFrame frame;
     private final CardLayout pageLayout = new CardLayout();
     private final JPanel pages = new JPanel(pageLayout);
-    private final JPanel navigationButtons = new JPanel(new GridLayout(3, 1, 0, 8));
-    private final ButtonGroup navigationGroup = new ButtonGroup();
+    private final java.util.Map<PageId, javax.swing.JButton> navigationButtons =
+            new java.util.EnumMap<>(PageId.class);
     private final JLabel status = new JLabel("", SwingConstants.CENTER);
+    private final AppShell shell;
     private final NavigationService navigation = new NavigationService();
     private final EntryView entryView;
     private final MetadataSettingsView metadataView;
@@ -57,12 +59,15 @@ public final class StarFlowWindow {
     private final DisabledReferenceBanner referenceBanner;
     private final IntSupplier draftActionChooser;
     private final IntSupplier editActionChooser;
+    private final com.starflow.application.preferences.UiPreferencesStore preferencesStore;
+    private UiPreferences preferences;
     private final EntryNavigationController navigationController;
     private final SwingDataChangedDispatcher dataChangedDispatcher;
     private final MetadataUsageService usageService;
+    private final AppContext context;
     private final BillService billService;
     private volatile AppSnapshot currentSnapshot;
-    private ReturnContext<BillsView.BillsPageState> editingReturnContext;
+    private ReturnContext<BillsPageState> editingReturnContext;
     private JDialog cleanupDialog;
     private ReferenceCleanupView cleanupView;
     private boolean closePending;
@@ -87,16 +92,20 @@ public final class StarFlowWindow {
         requireEventDispatchThread();
         Objects.requireNonNull(paths, "paths");
         Objects.requireNonNull(context, "context");
+        this.context = context;
         this.currentSnapshot = context.snapshot();
         this.usageService = usageService;
         this.billService = billService;
         this.draftActionChooser = draftActionChooser;
         this.editActionChooser = editActionChooser;
+        this.preferencesStore = context.uiPreferencesStore();
+        this.preferences = preferencesStore.load();
         this.dataChangedDispatcher = new SwingDataChangedDispatcher(this::applyDataChanged);
 
         frame = new JFrame("星记 StarFlow");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        frame.setMinimumSize(new Dimension(1000, 640));
+        frame.setMinimumSize(new Dimension(1280, 800));
+        frame.setUndecorated(false);
 
         entryView = new EntryView(context.clock(), this::snapshot, presenter, draftService);
         entryView.setManageMetadataAction(this::openMetadataSettings);
@@ -104,46 +113,49 @@ public final class StarFlowWindow {
         entryView.setOperationFinishedAction(this::resumePendingClose);
         entryView.setEditSavedAction(this::finishEditingBill);
         entryView.setEntrySavedAction(this::finishNewBill);
+        entryView.setOverviewViewAllAction(() -> navigatePrimary(PageId.BILLS));
+        entryView.setOverviewEditAction(this::editRecentBill);
         navigationController = new EntryNavigationController(entryView,
                 this::draftAction, this::editAction);
 
         metadataView = new MetadataSettingsView(this::snapshot, metadataService, usageService,
                 this::backToEntry);
-        billsView = new BillsView(this::snapshot, billService, this::startEditingBill);
+        billsView = new BillsView(this::snapshot, billService, this::startEditingBill,
+                context.queryService(), context.statisticsService());
         metadataView.setOperationFinishedAction(this::resumePendingClose);
         billsView.setOperationFinishedAction(this::resumePendingClose);
         referenceBanner = new DisabledReferenceBanner(usageService);
         referenceBanner.setOpenCleanupAction(this::openReferenceCleanup);
 
-        JPanel navigationPanel = navigationPanel();
+        addPage(PageId.ENTRY, "记一笔", entryView, true);
+        addPage(PageId.BILLS, "账单详细", billsView, true);
+        addPage(PageId.IMPORT, "导入账单", placeholder(
+                "导入格式、预览和批次结果进入 G6 后启用；当前页面不生成模拟入账。"), true);
+        addPage(PageId.ENTRY_SETTINGS, "分类与标签", metadataView, false);
+        shell = new AppShell(frame, pages);
+        shell.setNavigationHandler(this::navigatePrimary);
+        shell.setCollapsed(preferences.sidebarCollapsed());
+        shell.setCollapseHandler(this::rememberSidebarCollapsed);
         JPanel content = new JPanel(new BorderLayout());
-        content.add(navigationPanel, BorderLayout.WEST);
-        content.add(pages, BorderLayout.CENTER);
-
+        content.add(shell, BorderLayout.CENTER);
         JPanel top = new JPanel(new BorderLayout());
         top.add(referenceBanner, BorderLayout.NORTH);
         top.add(content, BorderLayout.CENTER);
         frame.setContentPane(top);
-
-        addPage(PageId.ENTRY, "记一笔", entryView, true);
-        addPage(PageId.BILLS, "账单详细", billsView, true);
-        addPage(PageId.IMPORT, "导入账单", placeholder(
-                "导入格式、预览和批次结果仍等待 C/A 的服务契约；当前页面不猜测入账。"), true);
-        addPage(PageId.ENTRY_SETTINGS, "分类与标签", metadataView, false);
-
-        status.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-        status.setToolTipText("当前数据目录：" + paths.dataDirectory());
-        content.add(status, BorderLayout.SOUTH);
+        shell.setStatusToolTip("当前数据目录：" + paths.dataDirectory());
+        status.setVisible(false);
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent event) {
                 requestClose();
             }
         });
-        frame.setSize(1120, 720);
+        frame.setSize(1440, 900);
         frame.setLocationRelativeTo(null);
+        restoreBillsPreferences();
         showPage(PageId.ENTRY);
         entryView.loadPersistedDraft();
+        refreshEntryOverview();
         referenceBanner.refresh();
     }
 
@@ -206,27 +218,12 @@ public final class StarFlowWindow {
         disposeWindow();
     }
 
-    private JPanel navigationPanel() {
-        JPanel navigation = new JPanel(new BorderLayout(0, 20));
-        navigation.setBorder(BorderFactory.createEmptyBorder(20, 16, 20, 16));
-        navigation.add(new JLabel("星记 StarFlow"), BorderLayout.NORTH);
-        JPanel body = new JPanel(new BorderLayout());
-        body.add(navigationButtons, BorderLayout.NORTH);
-        navigation.add(body, BorderLayout.CENTER);
-        navigation.add(new JLabel("AI 建议：功能待完善"), BorderLayout.SOUTH);
-        return navigation;
-    }
-
     private void addPage(PageId pageId, String title, JPanel page, boolean primary) {
         pages.add(page, pageId.name());
         if (!primary) {
             return;
         }
-        JToggleButton button = new JToggleButton(title);
-        button.putClientProperty("pageId", pageId);
-        button.addActionListener(event -> navigatePrimary(pageId));
-        navigationGroup.add(button);
-        navigationButtons.add(button);
+        // 导航按钮由 AppShell 根据 PageId 统一创建。
     }
 
     private boolean navigatePrimary(PageId target) {
@@ -292,7 +289,7 @@ public final class StarFlowWindow {
     }
 
     private void openPrimary(PageId target) {
-        ReturnContext<BillsView.BillsPageState> returnContext = editingReturnContext;
+        ReturnContext<BillsPageState> returnContext = editingReturnContext;
         editingReturnContext = null;
         navigation.openPrimary(target);
         if (target == PageId.BILLS) {
@@ -335,6 +332,14 @@ public final class StarFlowWindow {
         status.setText("已返回记一笔；完整表单已保留。");
     }
 
+    private void editRecentBill(java.util.UUID billId) {
+        Bill bill = currentSnapshot.data().bills().stream()
+                .filter(value -> value.id().equals(billId)).findFirst().orElse(null);
+        if (bill != null) {
+            startEditingBill(bill);
+        }
+    }
+
     private void startEditingBill(Bill bill) {
         requireEventDispatchThread();
         editingReturnContext = billsView.captureReturnContext();
@@ -345,7 +350,7 @@ public final class StarFlowWindow {
     }
 
     private void finishEditingBill(Bill bill) {
-        ReturnContext<BillsView.BillsPageState> context = editingReturnContext;
+        ReturnContext<BillsPageState> context = editingReturnContext;
         editingReturnContext = null;
         entryView.abandonEditing();
         openPrimary(PageId.BILLS);
@@ -362,15 +367,16 @@ public final class StarFlowWindow {
     }
 
     private void showPage(PageId pageId) {
+        if (navigation.currentPage() == PageId.BILLS && pageId != PageId.BILLS) {
+            rememberBillsPreferences();
+        }
         pageLayout.show(pages, pageId.name());
         selectNavigation(pageId);
         updateStatus(pageId);
     }
 
     private void selectNavigation(PageId pageId) {
-        for (var button : java.util.Collections.list(navigationGroup.getElements())) {
-            button.setSelected(button.getClientProperty("pageId") == pageId);
-        }
+        shell.setSelected(pageId);
     }
 
     private void restoreNavigationSelection() {
@@ -379,16 +385,70 @@ public final class StarFlowWindow {
 
     private void updateStatus(PageId pageId) {
         AppSnapshot snapshot = snapshot();
-        switch (pageId) {
-            case ENTRY -> status.setText("记一笔；分类 " + snapshot.data().categories().size()
-                    + " 个，标签 " + snapshot.data().tags().size()
-                    + " 个。明确保存的草稿可在下次进入时恢复。");
-            case ENTRY_SETTINGS -> status.setText(
-                    "分类与标签管理；真实写入依赖 A 的 MetadataService。");
-            case BILLS -> status.setText(
-                    "账单页外壳；真实查询、排序和金额汇总等待 C 的 QueryService。");
-            case IMPORT -> status.setText("导入页等待格式与导入服务契约。");
+        String text = switch (pageId) {
+            case ENTRY -> "记一笔 · 分类 " + snapshot.data().categories().size()
+                    + " 个 · 标签 " + snapshot.data().tags().size() + " 个";
+            case ENTRY_SETTINGS -> "分类与标签管理 · 关闭弹层后表单保持";
+            case BILLS -> "账单详细 · revision " + snapshot.revision();
+            case IMPORT -> "导入账单 · CSV 四阶段流程";
+        };
+        shell.setStatus(text);
+    }
+
+    private void rememberSidebarCollapsed(boolean collapsed) {
+        preferences = new UiPreferences(collapsed, preferences.importAiEnabled(),
+                preferences.lastViewMode(), preferences.lastSelectedDate(),
+                preferences.lastCalendarMetric(), preferences.lastCategoryIds(),
+                preferences.lastTagIds());
+        savePreferences("侧栏设置已保存。");
+    }
+
+    private void savePreferences(String successStatus) {
+        com.starflow.application.result.Result<Void> result = preferencesStore.save(preferences);
+        if (result instanceof com.starflow.application.result.Result.Failure<?> failure) {
+            status.setText("界面偏好保存失败：" + failure.message());
+        } else if (successStatus != null) {
+            status.setText(successStatus);
         }
+    }
+
+    private void rememberBillsPreferences() {
+        if (billsView == null) {
+            return;
+        }
+        BillsPageState state = billsView.captureState();
+        preferences = withBillsState(preferences, state);
+        savePreferences(null);
+    }
+
+    private void restoreBillsPreferences() {
+        if (preferences.lastViewMode() == null || preferences.lastSelectedDate() == null) {
+            return;
+        }
+        billsView.restoreState(restoreBillsState(preferences, billsView.captureState()));
+    }
+
+    static UiPreferences withBillsState(UiPreferences preferences, BillsPageState state) {
+        return new UiPreferences(preferences.sidebarCollapsed(), preferences.importAiEnabled(),
+                state.granularityOverride(), state.anchorDate(),
+                state.query().derivedCalendarMetric(), List.copyOf(state.query().categoryIds()),
+                List.copyOf(state.query().tagIds()));
+    }
+
+    static BillsPageState restoreBillsState(UiPreferences preferences, BillsPageState defaults) {
+        java.util.Set<com.starflow.domain.enums.BillType> types =
+                switch (preferences.lastCalendarMetric()) {
+                    case INCOME -> java.util.Set.of(com.starflow.domain.enums.BillType.INCOME);
+                    case EXPENSE -> java.util.Set.of(com.starflow.domain.enums.BillType.EXPENSE);
+                    case TOTAL -> java.util.Set.of();
+                };
+        BillQuery query = new BillQuery(types,
+                new java.util.LinkedHashSet<>(preferences.lastCategoryIds()),
+                new java.util.LinkedHashSet<>(preferences.lastTagIds()),
+                defaults.query().keyword(), defaults.query().importBatchId());
+        return new BillsPageState(defaults.outerRange(), preferences.lastViewMode(),
+                preferences.lastSelectedDate(), query, defaults.sortKey(), defaults.selection(),
+                defaults.scrollPosition(), defaults.selectedBillId());
     }
 
     protected int draftAction() {
@@ -470,6 +530,7 @@ public final class StarFlowWindow {
         }
         closePending = false;
         disposed = true;
+        rememberBillsPreferences();
         dataChangedDispatcher.dispose();
         try {
             windowDisposedAction.run();
@@ -554,6 +615,7 @@ public final class StarFlowWindow {
 
     private void refreshSnapshotViews() {
         requireEventDispatchThread();
+        refreshEntryOverview();
         entryView.reconcileSelections();
         metadataView.refresh();
         billsView.refresh();
@@ -562,6 +624,15 @@ public final class StarFlowWindow {
 
     private AppSnapshot snapshot() {
         return currentSnapshot;
+    }
+
+    private void refreshEntryOverview() {
+        try {
+            entryView.renderOverview(context.statisticsService().calculateEntryOverview(
+                    currentSnapshot, java.time.LocalDate.now(context.clock()), 4));
+        } catch (RuntimeException exception) {
+            shell.setStatus("右栏概览刷新失败：" + exception.getMessage());
+        }
     }
 
     private static JPanel placeholder(String description) {

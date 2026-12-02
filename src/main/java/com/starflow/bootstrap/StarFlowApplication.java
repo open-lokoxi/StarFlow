@@ -11,8 +11,17 @@ import com.starflow.application.bill.DefaultBillService;
 import com.starflow.application.commit.CommitCoordinator;
 import com.starflow.application.commit.SnapshotStore;
 import com.starflow.application.entry.DefaultEntryService;
+import com.starflow.application.importing.AiCategoryAdvisor;
+import com.starflow.application.importing.ImportService;
+import com.starflow.application.importing.DefaultImportCommitService;
+import com.starflow.application.importing.UnavailableAiCategoryAdvisor;
 import com.starflow.application.metadata.DefaultMetadataService;
 import com.starflow.application.metadata.DefaultMetadataUsageService;
+import com.starflow.application.preferences.UiPreferencesStore;
+import com.starflow.application.query.QueryService;
+import com.starflow.application.query.DefaultQueryService;
+import com.starflow.application.statistics.DefaultStatisticsService;
+import com.starflow.application.statistics.StatisticsService;
 import com.starflow.application.persistence.DataRepository;
 import com.starflow.application.persistence.StorageException;
 import com.starflow.application.result.ErrorCode;
@@ -20,15 +29,27 @@ import com.starflow.domain.model.AppData;
 import com.starflow.domain.model.AppSnapshot;
 import com.starflow.infrastructure.persistence.JacksonJsonCodec;
 import com.starflow.infrastructure.persistence.JsonFileRepository;
+import com.starflow.infrastructure.persistence.JsonUiPreferencesStore;
+import com.starflow.infrastructure.importer.CsvImportService;
 
 public final class StarFlowApplication {
     private StarFlowApplication() {
     }
 
     public static AppContext start(AppPaths paths, Clock clock) {
+        return start(paths, clock, new FileChannelInstanceLock(paths));
+    }
+
+    static AppContext start(AppPaths paths, Clock clock, InstanceLock instanceLock) {
         Objects.requireNonNull(paths, "paths");
         Objects.requireNonNull(clock, "clock");
         ensureDataDirectory(paths);
+        if (instanceLock != null) {
+            var acquired = instanceLock.acquire();
+            if (acquired instanceof com.starflow.application.result.Result.Failure<Void> failure) {
+                throw new StartupException(failure.code(), failure.message(), failure.technicalCause());
+            }
+        }
 
         JsonFileRepository repository = new JsonFileRepository(paths, new JacksonJsonCodec(), clock);
         AppData data = loadOrInitialize(paths, repository, clock);
@@ -45,8 +66,17 @@ public final class StarFlowApplication {
         DefaultMetadataService metadataService = new DefaultMetadataService(coordinator, clock);
         DefaultMetadataUsageService usageService = new DefaultMetadataUsageService(store);
         DefaultEntryService entryService = new DefaultEntryService(billService);
+        BackgroundTaskExecutor backgroundTaskExecutor = new DefaultBackgroundTaskExecutor();
+        UiPreferencesStore uiPreferencesStore = new JsonUiPreferencesStore(paths);
+        QueryService queryService = new DefaultQueryService();
+        StatisticsService statisticsService = new DefaultStatisticsService(queryService);
+        ImportService importCommitService = new DefaultImportCommitService(coordinator, clock);
+        AiCategoryAdvisor aiCategoryAdvisor = new UnavailableAiCategoryAdvisor();
+        ImportService importService = new CsvImportService(importCommitService, clock, aiCategoryAdvisor);
         return new AppContext(snapshot, clock, paths, store, coordinator, billService,
-                metadataService, usageService, entryService);
+                metadataService, usageService, entryService, backgroundTaskExecutor,
+                uiPreferencesStore, queryService, statisticsService, importService, aiCategoryAdvisor,
+                instanceLock);
     }
 
     private static void ensureDataDirectory(AppPaths paths) {
