@@ -13,7 +13,7 @@ import com.starflow.application.commit.SnapshotStore;
 import com.starflow.application.entry.DefaultEntryService;
 import com.starflow.application.importing.AiCategoryAdvisor;
 import com.starflow.application.importing.ImportService;
-import com.starflow.application.importing.StubImportService;
+import com.starflow.application.importing.DefaultImportCommitService;
 import com.starflow.application.importing.UnavailableAiCategoryAdvisor;
 import com.starflow.application.metadata.DefaultMetadataService;
 import com.starflow.application.metadata.DefaultMetadataUsageService;
@@ -30,6 +30,7 @@ import com.starflow.domain.model.AppSnapshot;
 import com.starflow.infrastructure.persistence.JacksonJsonCodec;
 import com.starflow.infrastructure.persistence.JsonFileRepository;
 import com.starflow.infrastructure.persistence.JsonUiPreferencesStore;
+import com.starflow.infrastructure.importer.CsvImportService;
 
 public final class StarFlowApplication {
     private StarFlowApplication() {
@@ -69,8 +70,9 @@ public final class StarFlowApplication {
         UiPreferencesStore uiPreferencesStore = new JsonUiPreferencesStore(paths);
         QueryService queryService = new DefaultQueryService();
         StatisticsService statisticsService = new DefaultStatisticsService(queryService);
-        ImportService importService = new StubImportService();
+        ImportService importCommitService = new DefaultImportCommitService(coordinator, clock);
         AiCategoryAdvisor aiCategoryAdvisor = new UnavailableAiCategoryAdvisor();
+        ImportService importService = new CsvImportService(importCommitService, clock, aiCategoryAdvisor);
         return new AppContext(snapshot, clock, paths, store, coordinator, billService,
                 metadataService, usageService, entryService, backgroundTaskExecutor,
                 uiPreferencesStore, queryService, statisticsService, importService, aiCategoryAdvisor,

@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,6 +28,8 @@ class StarFlowApplicationG1Test {
         assertNotNull(context.importService());
         assertNotNull(context.uiPreferencesStore());
         assertNotNull(context.aiCategoryAdvisor());
+        assertInstanceOf(com.starflow.infrastructure.importer.CsvImportService.class,
+                context.importService());
         assertTrue(context.backgroundTaskExecutor().awaitWritesAndShutdown(
                 java.time.Duration.ofSeconds(5)));
     }
