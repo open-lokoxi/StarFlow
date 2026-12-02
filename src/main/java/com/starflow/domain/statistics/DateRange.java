@@ -27,11 +27,17 @@ public record DateRange(LocalDate startInclusive, LocalDate endExclusive) {
 
     public DateRange intersect(DateRange other) {
         Objects.requireNonNull(other, "other");
+        if (endExclusive.isBefore(other.startInclusive)
+                || endExclusive.equals(other.startInclusive)
+                || other.endExclusive.isBefore(startInclusive)
+                || other.endExclusive.equals(startInclusive)) {
+            return null;
+        }
         LocalDate start = startInclusive.isAfter(other.startInclusive)
                 ? startInclusive : other.startInclusive;
         LocalDate end = endExclusive.isBefore(other.endExclusive)
                 ? endExclusive : other.endExclusive;
-        return start.isBefore(end) ? new DateRange(start, end) : null;
+        return new DateRange(start, end);
     }
 
     public static DateRange singleDay(LocalDate date) {

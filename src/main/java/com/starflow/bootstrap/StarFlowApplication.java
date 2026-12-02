@@ -19,8 +19,8 @@ import com.starflow.application.metadata.DefaultMetadataService;
 import com.starflow.application.metadata.DefaultMetadataUsageService;
 import com.starflow.application.preferences.UiPreferencesStore;
 import com.starflow.application.query.QueryService;
-import com.starflow.application.query.StubQueryService;
-import com.starflow.application.statistics.StubStatisticsService;
+import com.starflow.application.query.DefaultQueryService;
+import com.starflow.application.statistics.DefaultStatisticsService;
 import com.starflow.application.statistics.StatisticsService;
 import com.starflow.application.persistence.DataRepository;
 import com.starflow.application.persistence.StorageException;
@@ -57,8 +57,8 @@ public final class StarFlowApplication {
         DefaultEntryService entryService = new DefaultEntryService(billService);
         BackgroundTaskExecutor backgroundTaskExecutor = new DefaultBackgroundTaskExecutor();
         UiPreferencesStore uiPreferencesStore = new JsonUiPreferencesStore(paths);
-        QueryService queryService = new StubQueryService();
-        StatisticsService statisticsService = new StubStatisticsService();
+        QueryService queryService = new DefaultQueryService();
+        StatisticsService statisticsService = new DefaultStatisticsService(queryService);
         ImportService importService = new StubImportService();
         AiCategoryAdvisor aiCategoryAdvisor = new UnavailableAiCategoryAdvisor();
         return new AppContext(snapshot, clock, paths, store, coordinator, billService,
