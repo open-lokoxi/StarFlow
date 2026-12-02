@@ -1,6 +1,6 @@
 # 星记 StarFlow 全方面整改方案与冻结接口标准
 
-> 状态：G0 冻结待签字（三人签字后立即进入 G1，不代表代码已实施）
+> 状态：G0 文档已同步；待 B/C 评审签字（三人签字后进入 G1，不代表代码已实施）
 >
 > 适用基线：`origin/main@785ff31`（含 `docs/starflow-ui-spec@7112352` 文档、v1.2 UI 规格与 Web 高保真原型）
 >
@@ -39,7 +39,7 @@
   - `origin/feature/dev-09-period-buckets`（`6fdee8d`）：基于 DEV-08 实现了旧版 `PeriodBuckets`、`BucketTotal`、`DailyTotal`、`DayHighlight`、`AmountShare`、`StatisticsService`、`StatisticsContext`、`StatisticsView`。
   - `origin/feature/dev-10-chart-components`（`6fdee8d`）：当前与 `dev-09` 指向同一提交，尚未提交 Swing 图表组件实现。
 - 上述三个分支尚未合并最新 `origin/main` 的原型与 v1.2 规格，且其查询/统计 DTO 仍按旧版单值筛选与无外层范围设计，需按本文第 5 章升级重构。
-- 需在 G0 同步清理的旧文档口径：[development.md](development.md)（首部状态及第 3、7.5、8.5 节中“网页原型待提供”“顶栏固定 AI 输入带”“热力图默认 EXPENSE”“热力图 TOTAL=收+支”）、[decisions.md](decisions.md)（“网页原型待提供”“不引入第三方 Swing 主题库”）、[collaboration.md](collaboration.md)（任务跟踪表旧状态）。
+- G0 已同步清理旧文档口径：[development.md](development.md)（原型状态、标题区 AI、FlatLaf、热力图默认 TOTAL、兼容 Settings 与 `ui-preferences.json` 边界）、[decisions.md](decisions.md)（原型已提交、FlatLaf 已定选、默认 TOTAL）、[collaboration.md](collaboration.md)（已完成任务状态与 G0/G1 范围）、UI 规格（AI、主题与管理弹层口径）及 README。
 - 当前工作区执行 `.\mvnw.cmd test`：227 个测试，224 通过、3 个 Swing 窗口测试因 headless 跳过、0 失败、0 错误。
 
 ### 2.2 唯一设计与实现口径
@@ -836,7 +836,7 @@ public interface StartupRecoveryService {
 
 | 角色 | 账号 | 主责范围与写入包 | 明确不承担 |
 |---|---|---|---|
-| **成员 A：数据与业务** | `@Char0v0` | `domain.model`、`domain.validation`、`domain.error`、`application.bill/metadata/commit/preferences`、`infrastructure.persistence`、`bootstrap`（含 `AppContext`、`AppPaths`、`BackgroundTaskExecutor`、`InstanceLock`、`StartupRecoveryService`）；导入原子提交审查 | 不在 UI 写临时查询；不把 Web 展示字段塞进持久化实体 |
+| **成员 A：数据与业务** | `@CharOvO` | `domain.model`、`domain.validation`、`domain.error`、`application.bill/metadata/commit/preferences`、`infrastructure.persistence`、`bootstrap`（含 `AppContext`、`AppPaths`、`BackgroundTaskExecutor`、`InstanceLock`、`StartupRecoveryService`）；导入原子提交审查 | 不在 UI 写临时查询；不把 Web 展示字段塞进持久化实体 |
 | **成员 B：主界面与交互** | `@qwxy319` | `ui`（除 `ui.component.statistics` 外全部页面、FlatLaf 主题与 `ThemeManager`、SVG 图标资源、壳层、通用选择器/日历/轮盘/弹层、导航与返回上下文、`BillsPageState`、`ErrorMessageMapper`、恢复诊断弹窗） | 不在 UI 自行过滤全量账单或计算统计金额/分桶/重复指纹/导入汇总 |
 | **成员 C：统计、图表与导入** | `@rogel-stone` | `domain.statistics`、`application.query`、`application.statistics`、`application.importing`、`infrastructure.importer`、`ui.component.statistics`（`OverviewBarChartPanel` 与 `AnnualHeatmapPanel`） | 不直接写 `data.json`；不在图表组件内持有页面导航或筛选副本 |
 
@@ -861,8 +861,9 @@ public interface StartupRecoveryService {
 ### 8.1 分支整合策略（G0 执行）
 
 1. 以当前 `origin/main`（`785ff31`）为唯一主干基线。
-2. 成员 A（`@Char0v0`）牵头发起 G0 文档清理 PR，同步清理 [development.md](development.md)、[decisions.md](decisions.md)、[collaboration.md](collaboration.md) 中的过期口径并合入本文终稿，B 与 C 评审签字。
-3. 成员 C 将 `origin/feature/dev-08-query-dto` 与 `origin/feature/dev-09-period-buckets` 的有效实现合并到新的契约升级分支（`feature/g2-query-statistics-v12`），按本文第 5.1–5.2 章重构并保留可复用单测；旧 `dev-08`/`dev-09`/`dev-10` 分支在重构合入 `main` 后归档关闭。
+2. 成员 A（`@CharOvO`）在 `docs/remediation-plan` 分支完成 G0 文档清理，先提交并推送同一 G0 提交到远端；B/C 评审签字前不得在该分支继续代码整改。
+3. G0 文档推送后，从该文档提交创建独立整改代码分支 `feature/remediation-v12`；G1-G8 的代码、测试和阶段回填在该分支完成，不在 `docs/remediation-plan` 上混入代码。
+4. 成员 C 将 `origin/feature/dev-08-query-dto` 与 `origin/feature/dev-09-period-buckets` 的有效实现合并到新的契约升级分支（`feature/g2-query-statistics-v12`），按本文第 5.1–5.2 章重构并保留可复用单测；旧 `dev-08`/`dev-09`/`dev-10` 分支在重构合入 `main` 后归档关闭。
 
 ### 8.2 阶段排期与依赖
 
@@ -924,6 +925,6 @@ G1..G7 -> G8 (全员)
 
 | 角色 | 账号 | 确认范围 | 签字状态 | 日期 |
 |---|---|---|---|---|
-| 成员 A（数据与业务） | `@Char0v0` | §5.3、§5.5.2、§5.5.3、§5.7、§5.8、§5.9 与存储/原子提交约束 | 待签字 | `YYYY-MM-DD` |
+| 成员 A（数据与业务） | `@CharOvO` | §5.3、§5.5.2、§5.5.3、§5.7、§5.8、§5.9 与存储/原子提交约束 | 待签字 | `YYYY-MM-DD` |
 | 成员 B（主界面与交互） | `@qwxy319` | FlatLaf 接入、§5.4、§5.5、§6 全页面与交互验收标准 | 待签字 | `YYYY-MM-DD` |
 | 成员 C（统计、图表与导入） | `@rogel-stone` | §5.1、§5.2、§5.4、§5.6 与裁剪/去重/汇总契约 | 待签字 | `YYYY-MM-DD` |

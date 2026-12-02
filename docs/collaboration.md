@@ -30,12 +30,14 @@
 
 | DEV/EXT 编号与本次目标 | 负责人 | 协作者（可选） | 任务分支 | Issue（可选） | Pull Request | 互审人 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `DEV-02：默认配置与 Clock 注入`（依赖 DEV-01） | `@CharOvO` | `—` | `feat/a-dev02-dev03` | `—` | 创建 PR 后填写 | `@待填写` | 待评审 |
-| `DEV-03：六实体、枚举、校验与 ID 索引`（依赖 DEV-02） | `@CharOvO` | `—` | `feat/a-dev02-dev03` | `—` | 创建 PR 后填写 | `@待填写` | 待评审 |
+| `DEV-02：默认配置与 Clock 注入`（依赖 DEV-01） | `@CharOvO` | `—` | `feat/a-dev02-dev03` | `—` | 已合并 | `@待填写` | 已合并 |
+| `DEV-03：六实体、枚举、校验与 ID 索引`（依赖 DEV-02） | `@CharOvO` | `—` | `feat/a-dev02-dev03` | `—` | 已合并 | `@待填写` | 已合并 |
 | `DEV-08：BillQuery、排序与列表 DTO`（依赖 DEV-03 实体冻结） | `@rogel-stone` | `—` | 创建分支后填写 | `—` | 创建 PR 后填写 | `@待填写` | 待开始 |
 | `DEV-09：周期分桶、每日聚合与日占比计算`（依赖 DEV-08） | `@rogel-stone` | `—` | 创建分支后填写 | `—` | 创建 PR 后填写 | `@待填写` | 待开始 |
-| `DEV-06：导航、记账草稿和可替换服务连接`（依赖 DEV-01、DEV-03） | `@qwxy319` | `—` | `fix/dev-06-draft-lifecycle` | `—` | 创建 PR 后填写 | `@待填写` | 待评审 |
-| `DEV-07-A：账单与元数据业务/存储`（本阶段成员 A 范围） | `@CharOvO` | `—` | `feature/dev-07-bill-metadata-business` | `—` | 创建 PR 后填写 | `@rogel-stone` | 待评审 |
+| `DEV-06：导航、记账草稿和可替换服务连接`（依赖 DEV-01、DEV-03） | `@qwxy319` | `—` | `fix/dev-06-draft-lifecycle` | `—` | 已合并 | `@待填写` | 已合并 |
+| `DEV-07-A：账单与元数据业务/存储`（本阶段成员 A 范围） | `@CharOvO` | `—` | `feature/dev-07-bill-metadata-business` | `—` | 已合并 | `@rogel-stone` | 已合并 |
+| `G0：整改文档冻结与旧口径清理` | `@CharOvO` | `@qwxy319`、`@rogel-stone` | `docs/remediation-plan` | `—` | 文档分支提交后推送 | `@qwxy319`、`@rogel-stone` | 待评审 |
+| `G1：共享契约与底座落码` | `@CharOvO` | `@qwxy319`、`@rogel-stone` | 文档推送后创建 | `—` | 创建后填写 | `@待填写` | 待开始 |
 
 上面的任务行是当前已认领的真实任务；新增任务复制该格式逐项新增，未确定的信息保留占位。任务开始前确认负责人、目标、依赖和验收场景；任务分支创建后补上真实分支名，Issue/PR 创建后补上链接。Issue 可选；若仓库未启用 Issues，留空即可。互审人必须不是作者。状态使用“待开始、开发中、待评审、已合并、阻塞”；只在实际进入对应阶段时更新。不要将长期角色默认成每个任务的作者或评审人，每项任务都要按实际协作确认。
 
@@ -44,7 +46,7 @@
 | 角色 | 主要职责 | 主写入范围 | 第一阶段交付 |
 |---|---|---|---|
 | A：业务与存储 | 模型校验、记账 CRUD、分类/标签业务、JSON 保存恢复、提交协调、路径与锁 | domain/model、domain/validation、application 中写入业务服务、infrastructure/persistence、bootstrap | 已冻结实体与校验、内存仓储、一次新增与重启恢复 |
-| B：页面与交互 | 导航、记账表单、分类/标签管理、列表、导入预览界面、草稿和主题 | ui 中除 component/statistics 以外的代码、页面 Presenter 和导航状态 | 三主页面及管理二级页、表单校验反馈、接入业务服务 |
+| B：页面与交互 | 导航、记账表单、分类/标签弹层、列表、导入预览界面、草稿和主题 | ui 中除 component/statistics 以外的代码、页面 Presenter 和导航状态 | 三主页面、管理/编辑弹层、表单校验反馈、接入业务服务 |
 | C：统计与导入 | 公共筛选、分桶聚合、联动计算、柱图/日历组件、CSV 适配、去重及导入业务 | domain/statistics、查询/统计/导入应用服务、infrastructure/importer、ui/component/statistics | 纯算法与固定样例、StatisticsView、可集成图表组件 |
 
 这些子包是职责边界，不意味着业务类已经实现。当前已有 Maven/Wrapper、Swing 导航、AppPaths、Money、TimePrecision 和相应基础测试，后续不重复创建这些公共工具。

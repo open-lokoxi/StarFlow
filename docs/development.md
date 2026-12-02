@@ -6,7 +6,7 @@
 >
 > 用途：指导三人小组实现 Java 桌面应用，包括工程结构、模块边界、接口、算法、数据协议、联调和交付。
 >
-> 当前状态：JDK 21 + Maven Wrapper 工程、Swing 导航/记一笔表单骨架、六实体/引用校验、JSON 编解码与文件仓储、独立记账草稿生命周期已实现；DEV-01 至 DEV-07 已完成，DEV-08、DEV-09、DEV-10 可并行推进，DEV-11 前需完成独立界面整改阶段 EXT-UI-01。真实账本启动恢复、数据目录单实例锁、正式导入服务、完整联动与交付打包仍未实现。第一版线框图、UI 与交互设计规格已提交，网页原型和脱敏样本待提供。
+> 当前状态：JDK 21 + Maven Wrapper 工程、Swing 导航/记一笔表单骨架、六实体/引用校验、JSON 编解码与文件仓储、独立记账草稿生命周期已实现；DEV-01 至 DEV-07 已完成。第一版线框图、UI 与交互设计规格、Web 高保真原型均已提交，脱敏导入样本待提供。整改按 [整改方案](remediation-plan.md) 的 G0–G8 推进；FlatLaf 主题、查询统计、完整页面、导入闭环、单实例锁和交付打包尚未按整改验收。
 
 本文是实际开发依据，不是课程报告模板。这里不安排报告排版、插图占位或作业要求映射，也不把设计方案写成已经实现的功能。
 
@@ -23,7 +23,7 @@
 ### 1.2 确定的产品结构
 
 - 主侧边栏仅包含：**记一笔、账单详细、导入账单**。
-- 分类与标签管理位于“记一笔”的二级页面；分类与标签是独立实体。只允许一份未提交的记账草稿，用户明确选择保存后写入数据目录下独立的 `draft.json`；不自动保存、不属于账单，应用重新启动后进入记一笔时恢复。
+- 分类与标签管理从“记一笔”或失效引用横幅打开居中管理弹层，不切走主页面；分类与标签是独立实体。只允许一份未提交的记账草稿，用户明确选择保存后写入数据目录下独立的 `draft.json`；不自动保存、不属于账单，应用重新启动后进入记一笔时恢复。
 - 每笔账单选择一个分类，可以选择零个或多个标签；标签可以跨分类使用。
 - 账单详细中，上方是周期与筛选，中部是柱状图和全年日历，下方是明细列表。
 - 年度柱状图按月、月度按周、周度按日；右侧日历始终显示全年。
@@ -89,22 +89,22 @@
 
 ## 3. 现有原型怎样复用
 
-第一版线框图已提交至[线框图目录](design/wireframes/README.md)，可用于开始页面布局；网页原型尚未收到。现有 Swing 页面仅用于启动和导航，不代表最终布局或业务已实现。
+第一版线框图已提交至[线框图目录](design/wireframes/README.md)，Web 高保真原型已提交至[原型目录](design/frontend-prototype/README.md)，UI 与交互设计规格 v1.2 已定稿。现有 Swing 页面仍为整改前骨架，不代表最终布局或业务已实现。
 
-收到原型后可复用页面区域、文案方向、交互样例和视觉语言，不直接照搬 JavaScript 的数据访问和统计实现。旧文档对 localStorage、模拟账单和迁移逻辑的描述尚未在本仓库核实；正式 Java 启动时不自动生成模拟交易。
+可复用原型的页面区域、文案方向、交互样例和视觉语言，但不直接照搬 JavaScript 的数据访问和统计实现。原型数据只存在于浏览器运行内存；仅侧栏折叠和导入 AI 开关使用 localStorage 演示，正式 Java 启动时不自动生成模拟交易。
 
-以下是旧文档记录的原型差异，待收到原型后复核；右列作为 Java 实现的审查清单：
+以下是原型尚不能作为 Java 实现证据的差异，右列为 Java 整改审查清单：
 
 | 原型差异 | Java 实现要求 |
 |---|---|
-| 保存失败后调用方仍可能清空表单并显示成功 | 以仓储提交成功作为唯一成功信号 |
-| 未选择图表时列表可能展示全部历史 | 默认列表限定当前统计周期 |
-| 列表筛选没有完全作用于图表 | 公共筛选由同一 QueryService 计算 |
-| 点击当前月/周以外的全年日期不一定移动周期 | 更新 anchorDate，再确定对应柱桶 |
-| 部分金额展示取整到元 | 表单、明细和提示固定两位小数 |
-| 分类/标签管理功能不完整 | 完整实现编辑、停用和引用约束 |
-| CSV 解析、日期校验和重复检测较宽松 | 使用严格适配器，检查库内及文件内重复 |
-| 无真正 Excel 解析、完整导入批次 | 不宣称支持；按计划独立实现 |
+| Web 原型中的数据只在浏览器内存，正式持久化由 Java 负责 | 以 `CommitCoordinator` 和仓储提交成功作为唯一成功信号 |
+| Web 顶部“收支结余”会受收/支单选筛选影响而塌缩 | `outerSummary` 与 `buckets` 使用 `query.withoutTypes()`，仅日历/列表使用完整 `query` |
+| Web 未选择图表时列表语义需与 Java 周期一致 | 默认列表限定当前统计周期，不展示全历史 |
+| 原型统计只用于交互演示 | 正式 Java 由同一 `StatisticsView` 驱动图表、筛选与列表，UI 不另算 |
+| 原型金额展示用于展示，不构成持久化协议 | 表单、明细和提示固定两位小数，持久化使用 long 分 |
+| 原型分类/标签仅为交互示例 | 完整实现编辑、停用、引用约束和弹层管理 |
+| 原型 CSV/AI 行为为确定性演示 | Java 使用严格适配器、文件内/库内重复检测，AI 不可用自动回退 |
+| 原型明确不支持 Excel | 选入 `.xls`/`.xlsx` 在阶段 1 拦截，不宣称支持 |
 
 本文件中业务接口和完整模块仍为拟实现内容，实际进度见第 17 节。外部原型不计为 Java 模块完成。
 
@@ -130,7 +130,7 @@ StarFlow/
 │  ├─ design/
 │  │  ├─ wireframes/                       # 已提交第一版线框图
 │  │  ├─ starflow-ui-spec.md                # UI 与交互设计规格（已定稿）
-│  │  └─ frontend-prototype/               # 待用户提供网页原型
+│  │  └─ frontend-prototype/               # 已提交 Web 高保真交互原型
 │  └─ import-samples/                      # 用户提供的脱敏样本，默认不提交
 └─ src/
    ├─ main/
@@ -171,7 +171,7 @@ Domain 不导入 Swing/AWT、文件系统或 JSON 库。Application 不知道按
 
 第一版采用普通构造器注入即可，不需要依赖注入框架、事件总线框架或复杂插件系统。
 
-Swing 窗口在 EDT 上创建；文件 IO、导入和耗时统计不得直接放入事件回调，完成后回到 EDT 更新控件。外观初始化集中在 ui.theme.ThemeManager，后续替换第三方主题时不把库类型泄漏到领域和应用层。记一笔页面通过应用层草稿服务访问独立草稿存储；窗口采用受控退出：草稿/账单操作中关闭等待当前操作结束，有未完成输入或已持久化草稿时按第 11 节确认，不能直接结束进程。
+Swing 窗口在 EDT 上创建；文件 IO、导入和耗时统计经 `BackgroundTaskExecutor` 执行，完成后回到 EDT 更新控件。外观初始化集中在 `ui.theme.ThemeManager`，使用 FlatLaf 与 flatlaf-extras，但不把主题库类型泄漏到领域和应用层。记一笔页面通过应用层草稿服务访问独立草稿存储；窗口采用受控退出：草稿/账单操作中关闭等待当前操作结束，有未完成输入或已持久化草稿时按第 11 节确认，不能直接结束进程。
 
 ### 4.3 模块职责
 
@@ -337,15 +337,15 @@ acceptedRows 记录当时提交数量，不随以后删除账单而减少；不�
 |---|---|---|---|
 | lastViewMode | ViewMode | 是 | YEAR / MONTH / WEEK，初始 MONTH |
 | lastSelectedDate | LocalDate | 是 | 统计锚点，初始今天 |
-| lastCalendarMetric | CalendarMetric | 是 | INCOME / EXPENSE / TOTAL，初始 EXPENSE |
-| lastCategoryId | UUID | 否 | 恢复的分类筛选；引用失效则清空 |
-| lastTagIds | List<UUID> | 是 | 默认 []，恢复的标签筛选，清理失效 ID |
+| lastCalendarMetric | CalendarMetric | 是 | INCOME / EXPENSE / TOTAL；`data.json` 兼容字段，全新热力图默认 TOTAL，持久化视图偏好以 `ui-preferences.json` 为准 |
+| lastCategoryId | UUID | 否 | 兼容旧单值字段；新账单页多选分类恢复以 `UiPreferences.lastCategoryIds` 为准，失效 ID 清理 |
+| lastTagIds | List<UUID> | 是 | 兼容字段；新账单页多选标签恢复以 `UiPreferences.lastTagIds` 为准，失效 ID 清理 |
 | defaultIncomeCategoryId | UUID | 是 | 收入默认分类：存在、启用且 scope=INCOME/BOTH；不允许为空 |
 | defaultExpenseCategoryId | UUID | 是 | 支出默认分类：存在、启用且 scope=EXPENSE/BOTH；不允许为空 |
 
 首次初始化新增一个 BOTH 分类“默认分类”（builtIn=true、iconKey=inbox、colorHex=#777777），两个默认字段都指向它。两项可指向同一个 BOTH 分类。默认分类禁止停用、禁止删除；切换默认项不会迁移历史账单。设置页一次 `setDefaultCategories` 原子保存两个字段。
 
-不保存临时图表选择、关键词、导入预览和未提交表单。恢复偏好后，页面必须显示生效的筛选项，不让用户误以为账单丢失。之前说明书出现的 lastTagId 单值在正式落地前统一为 lastTagIds；若已有真实数据则需要迁移。
+`data.json.settings` 的 `lastViewMode`、`lastSelectedDate`、`lastCalendarMetric`、`lastCategoryId`、`lastTagIds` 为 schemaVersion=1 兼容字段，不再作为整改后账单页偏好的唯一来源。账单页多选分类/标签、自动粒度偏好及侧栏/导入开关统一存入独立 `ui-preferences.json`，不得修改账本 revision。恢复偏好后，页面必须显示生效的筛选项，不让用户误以为账单丢失；不存在或已删除的 UUID 静默清理，仍存在但已停用的分类/标签保留。
 
 ### 5.8 运行期对象
 
@@ -463,7 +463,7 @@ UI 创建命令
 
 ### 7.1 路由与页面状态
 
-内部路由使用 ENTRY、ENTRY_SETTINGS、BILLS、IMPORT。只有前三个主菜单对应 ENTRY、BILLS、IMPORT；ENTRY_SETTINGS 是二级路由。
+内部主路由使用 ENTRY、BILLS、IMPORT。分类/标签管理改为 `MetadataManagerDialog` 居中弹层，不新增 `ENTRY_SETTINGS` 导航；旧枚举值仅保留兼容，页面不得再以二级页呈现管理流程。
 
 NavigationService 保存当前草稿和返回上下文，不在每次切换时重新创建整个 AppData。进入编辑通过 billId 加载最新数据；返回使用 ReturnContext 恢复原周期、公共筛选和列表位置。
 
@@ -474,7 +474,7 @@ NavigationService 保存当前草稿和返回上下文，不在每次切换时�
 | 页面 | 必须实现的组件 | 主要事件 |
 |---|---|---|
 | ENTRY | 标题区 AI 输入、类型切换、金额、日期/可选时间、用途、分类、多标签、支付方式、备注、保存、最近记录 | Save、Cancel、ManageMetadata、EditRecent、ParseNaturalLanguage |
-| ENTRY_SETTINGS | 分类区和独立标签区、编辑表单、引用数、启停、删除确认、返回 | Create/Update/Disable/Delete、Back |
+| MetadataManagerDialog | 记一笔页或失效引用横幅打开的居中弹层；分类/标签独立区、编辑表单、使用频次、启停、删除确认 | Create/Update/Disable/Delete、Close |
 | BILLS | 周期控件、摘要、筛选、柱状图、全年日历、选中说明、明细 | ChangePeriod、Filter、SelectBar、SelectDay、Edit、Delete |
 | IMPORT | 文件、映射、逐行预览、错误与重复提示、勾选、确认、结果 | Choose、Map、Validate、Confirm、Cancel、ViewBatch |
 
@@ -493,7 +493,7 @@ NavigationService 保存当前草稿和返回上下文，不在每次切换时�
 - 停用分类/标签保留历史引用，只阻止新选择；编辑旧账单可保留原停用项，改选分类或新增标签必须是启用项。
 - 全局页面显示失效引用悬浮提醒：统计仅含停用分类/停用标签的引用，展示受影响账单数、停用分类数和停用标签数；可在本次运行期临时关闭，下次启动若问题仍存在则继续显示。点击进入专用清理页。
 - 清理页按单笔即时提交；多笔批量改选一次提交。整批最多 500 笔，一次候选、一次提交、一次通知。快照 revision 变化返回 `STALE_SNAPSHOT`，刷新后由用户重新确认。
-- 删除分类/标签后清理 `Settings.lastCategoryId` / `lastTagIds` 的失效引用；删除时改写草稿不是跨文件事务，草稿在下次打开时按最新快照协调并提示。
+- 删除分类/标签后清理 `Settings.lastCategoryId` / `lastTagIds` 兼容字段及 `ui-preferences.json` 中的失效引用；删除时改写草稿不是跨文件事务，草稿在下次打开时按最新快照协调并提示。
 - 编辑/删除账单仅从账单详细页进入。记一笔页的右侧上下文栏允许只读展示最近账单并提供查看/编辑跳转，但不直接编辑或删除；此条替代旧规则“记一笔页不提供最近记录”。
 - 首次初始化账本立即写入 `data.json`；主文件和备份都不存在且没有账本 tmp 时才初始化。主文件损坏、读取失败或仅有 tmp 时显示错误并退出，不覆盖、不删除、不自动恢复，完整恢复界面留给 DEV-15。
 - DEV-07 最小启动接线不接入单实例锁，锁与受控退出属于 DEV-15。
@@ -534,7 +534,7 @@ UI 层采用最外层自定义时间范围约束图表和列表：左为总览�
 
 ### 7.5 AI 区域
 
-左侧栏底部保留“AI 建议 / 后续功能”占位；全应用另保留顶部固定 AI 自然语言录入带。V1.0 未接入模型时，两者都必须明确显示尚未开放，不伪造建议或解析结果。不要增加 AI 历史实体、API Key 设置页或网络依赖。确定具体功能后再讨论输入数据、生成时机、本地/远程方式和是否保存结果。具体视觉和确认流程见 [UI 与交互设计规格](design/starflow-ui-spec.md)。
+左侧栏底部保留“AI 建议 / 后续功能”占位；AI 自然语言输入位于记一笔页标题区，不再使用横跨全应用的固定输入带。V1.0 未接入模型时，两者都必须明确显示尚未开放，不伪造建议或解析结果。不要增加 AI 历史实体、API Key 设置页或网络依赖。确定具体功能后再讨论输入数据、生成时机、本地/远程方式和是否保存结果。具体视觉和确认流程见 [UI 与交互设计规格](design/starflow-ui-spec.md)。
 
 ## 8. 统计与联动算法
 
@@ -917,7 +917,7 @@ EXT-UI-01 范围：
 | 列表排序固定为时间降序 | 新增排序选项；金额排序时自动切换普通列表，时间分组规则仍为默认 | 设计已定，待实现 |
 | 编辑账单流程只写从详细页进入 | 保持从详细页进入，改为页内居中弹层，无草稿，保存后保持列表滚动位置 | 设计已定，待实现 |
 | 侧栏固定展开 | 左侧允许折叠为仅图标；右侧上下文栏只在记一笔出现且不随左侧折叠 | 设计已定，待实现 |
-| 顶部固定 AI 输入带 | AI 自然语言输入移入记一笔标题区；折叠后 AI 建议悬停动画展开 | 设计已定，待实现 |
+| 旧记一笔 AI 输入位置 | AI 自然语言输入位于记一笔标题区；折叠后 AI 建议悬停动画展开，全应用无固定 AI 输入带 | 设计已定，待实现 |
 | 分类卡网格 | 改为标签式输入框 + 下拉候选 + 搜索 + 创建 | 设计已定，待实现 |
 | DEV 实施顺序 | 保留 DEV-01 至 DEV-16 原编号；新增独立 EXT-UI-01，于 DEV-07 后、DEV-11 前完成 | 立项 |
 | AI 解析“继续补充”按钮 | 删除；仅保留“填入表单”和“取消”；删除快捷示例旁额外 AI 入口 | 设计已定，待实现 |
@@ -1161,11 +1161,11 @@ EXT-UI-01 范围：
 
 - 已确认：JDK 21、Swing/AWT、Windows、StarFlow、com.starflow、Maven/Wrapper、Jackson/CSV/JUnit，以及第 2.2 节业务规则。
 - 已有：Maven 构建、Wrapper、Swing 导航/主题、AppPaths、Money、TimePrecision、可注入 Clock、9 个收支分类加 1 个 BOTH 默认分类、六实体与引用校验、AppSnapshot ID/submissionId 索引、严格 JSON 编解码与文件仓储及对应 JUnit 测试。
-- 待明确：具体成员认领、导入格式及特殊交易语义；AI/Excel/第三方主题后续单独安排。页面视觉和交互细节已由设计规格覆盖，实施误差仍需逐页评审。
-- 已提供：第一版线框图 SVG 源文件和 PNG 预览。
-- 待提供：网页原型、脱敏微信/支付宝导出样本。
+- 待明确：导入格式及特殊交易语义；真实 AI、Excel 扩展另行排期。页面视觉和交互细节已由 UI 规格 v1.2 与 Web 高保真原型覆盖，实施误差仍需逐页评审。
+- 已提供：第一版线框图 SVG 源文件和 PNG 预览、Web 高保真原型、UI 与交互设计规格 v1.2。
+- 待提供：脱敏微信/支付宝导出样本。
 - 已定稿：[UI 与交互设计规格](design/starflow-ui-spec.md) v1.2，覆盖视觉 token、页面框架、记一笔双栏与标题区 AI、账单详细外层时间范围与双图表、热力图收支语义、导入四阶段、AI 占位、弹层、状态与回退方案；实施待排期。
-- 原型目录：[frontend-prototype](design/frontend-prototype/README.md)，网页原型完成前不假定文件名或完成程度。
+- 原型目录：[frontend-prototype](design/frontend-prototype/README.md)，只作为视觉与交互参考，不作为 Java 已实现证据。
 - 当前阶段：DEV-01 至 DEV-07 已完成；DEV-08、DEV-09、DEV-10 可按原依赖并行推进。
 - 独立阶段：EXT-UI-01 为 DEV-07 后界面整改，不替代任何 DEV 编号；必须在 DEV-11 前完成，并作为 DEV-11 的前置验收条件。
 - 进度说明：DEV-02 默认配置/Clock、DEV-03 实体/校验、DEV-04 JSON 编解码/文件仓储、DEV-05 提交协调器、DEV-06 草稿生命周期、DEV-07 账单/元数据业务与界面骨架均已完成。
