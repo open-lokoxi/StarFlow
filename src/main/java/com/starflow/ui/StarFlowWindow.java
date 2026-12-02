@@ -6,6 +6,7 @@ import java.awt.Dimension;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.IntSupplier;
@@ -31,12 +32,15 @@ import com.starflow.application.metadata.MetadataUsageService;
 import com.starflow.bootstrap.AppContext;
 import com.starflow.bootstrap.AppPaths;
 import com.starflow.application.preferences.UiPreferences;
+import com.starflow.domain.enums.ViewMode;
+import com.starflow.application.statistics.SelectionState;
 import com.starflow.domain.model.AppSnapshot;
 import com.starflow.domain.model.Bill;
 import com.starflow.ui.bills.BillsPageState;
 import com.starflow.ui.bills.BillsView;
 import com.starflow.ui.entry.EntryPresenter;
 import com.starflow.ui.entry.EntryView;
+import com.starflow.ui.importing.ImportView;
 import com.starflow.ui.metadata.DisabledReferenceBanner;
 import com.starflow.ui.metadata.MetadataSettingsView;
 import com.starflow.ui.metadata.ReferenceCleanupView;
@@ -56,6 +60,7 @@ public final class StarFlowWindow {
     private final EntryView entryView;
     private final MetadataSettingsView metadataView;
     private final BillsView billsView;
+    private final ImportView importView;
     private final DisabledReferenceBanner referenceBanner;
     private final IntSupplier draftActionChooser;
     private final IntSupplier editActionChooser;
@@ -122,15 +127,19 @@ public final class StarFlowWindow {
                 this::backToEntry);
         billsView = new BillsView(this::snapshot, billService, this::startEditingBill,
                 context.queryService(), context.statisticsService());
+        importView = new ImportView(this::snapshot, context.importService(),
+                context.aiCategoryAdvisor(), preferencesStore);
         metadataView.setOperationFinishedAction(this::resumePendingClose);
         billsView.setOperationFinishedAction(this::resumePendingClose);
+        importView.setOperationFinishedAction(this::resumePendingClose);
+        importView.setViewBatchAction(this::openImportedBatch);
+        importView.setReturnToBillsAction(() -> navigatePrimary(PageId.BILLS));
         referenceBanner = new DisabledReferenceBanner(usageService);
         referenceBanner.setOpenCleanupAction(this::openReferenceCleanup);
 
         addPage(PageId.ENTRY, "记一笔", entryView, true);
         addPage(PageId.BILLS, "账单详细", billsView, true);
-        addPage(PageId.IMPORT, "导入账单", placeholder(
-                "导入格式、预览和批次结果进入 G6 后启用；当前页面不生成模拟入账。"), true);
+        addPage(PageId.IMPORT, "导入账单", importView, true);
         addPage(PageId.ENTRY_SETTINGS, "分类与标签", metadataView, false);
         shell = new AppShell(frame, pages);
         shell.setNavigationHandler(this::navigatePrimary);
@@ -189,6 +198,10 @@ public final class StarFlowWindow {
 
     BillsView billsViewForTest() {
         return billsView;
+    }
+
+    ImportView importViewForTest() {
+        return importView;
     }
 
     MetadataSettingsView metadataViewForTest() {
@@ -297,6 +310,9 @@ public final class StarFlowWindow {
             if (returnContext != null) {
                 billsView.restoreReturnContext(returnContext);
             }
+        }
+        if (target == PageId.IMPORT) {
+            importView.prepareForDisplay();
         }
         showPage(target);
     }
@@ -512,6 +528,7 @@ public final class StarFlowWindow {
         return entryView.isBusy()
                 || metadataView.hasPendingWrite()
                 || billsView.hasPendingWrite()
+                || importView.hasPendingWrite()
                 || cleanupView != null && cleanupView.hasPendingWrite();
     }
 
@@ -539,6 +556,7 @@ public final class StarFlowWindow {
             entryView.dispose();
             metadataView.dispose();
             billsView.dispose();
+            importView.dispose();
             frame.dispose();
         }
     }
@@ -619,6 +637,7 @@ public final class StarFlowWindow {
         entryView.reconcileSelections();
         metadataView.refresh();
         billsView.refresh();
+        importView.snapshotChanged();
         referenceBanner.refresh();
     }
 
@@ -633,6 +652,25 @@ public final class StarFlowWindow {
         } catch (RuntimeException exception) {
             shell.setStatus("右栏概览刷新失败：" + exception.getMessage());
         }
+    }
+
+    private void openImportedBatch(java.util.UUID batchId, LocalDate latestOccurredDate) {
+        requireEventDispatchThread();
+        if (batchId == null || latestOccurredDate == null) {
+            status.setText("导入批次定位信息缺失，无法打开账单详细。");
+            return;
+        }
+        BillsPageState current = billsView.captureState();
+        BillQuery query = new BillQuery(java.util.Set.of(), java.util.Set.of(), java.util.Set.of(),
+                "", batchId);
+        LocalDate anchor = latestOccurredDate;
+        BillsPageState imported = new BillsPageState(null, ViewMode.MONTH, anchor, query,
+                current.sortKey(), SelectionState.none(), 0, null);
+        navigation.openPrimary(PageId.BILLS);
+        billsView.refresh();
+        billsView.restoreImportedBatch(imported);
+        showPage(PageId.BILLS);
+        status.setText("已打开导入批次 " + batchId + "，定位到 " + anchor + "。");
     }
 
     private static JPanel placeholder(String description) {

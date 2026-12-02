@@ -307,6 +307,15 @@ public final class BillsView extends JPanel {
         refresh();
     }
 
+    /** 导入结果跳转使用：恢复批次筛选和 anchor 后定位到最新发生日。 */
+    public void restoreImportedBatch(BillsPageState pageState) {
+        requireEventDispatchThread();
+        restoreState(pageState);
+        if (pageState != null) {
+            scrollToDate(pageState.anchorDate());
+        }
+    }
+
     public void refresh() {
         requireEventDispatchThread();
         AppSnapshot snapshot = snapshotSource.get();

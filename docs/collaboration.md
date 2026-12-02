@@ -45,7 +45,7 @@
 | `G6-C：CSV 解析与导入预览核心` | `@rogel-stone` | `@CharOvO` | `feature/c-g6-import-core` | `—` | 核心已移植并合入集成分支 `94bc6f4` | `@CharOvO` | 待复审 |
 | `G6-A：导入原子提交` | `@CharOvO` | `@rogel-stone` | `feature/a-g6-import-commit` | `—` | 已合入 `47d5f56` | `@rogel-stone` | 已完成 |
 | `G7-A：单实例锁与启动恢复` | `@CharOvO` | `@qwxy319` | `feature/a-g7-lifecycle` | `—` | 已合入 `c94af02` | `@qwxy319` | 已完成 |
-| `G6-B：导入四阶段 UI 与批次跳转` | `@qwxy319` | `@CharOvO`、`@rogel-stone` | G5 完成后创建 | `—` | 待创建 | `@rogel-stone` | 待开始 |
+| `G6-B：导入四阶段 UI 与批次跳转` | `@qwxy319` | `@CharOvO`、`@rogel-stone` | `feature/b-g6-import-ui` | `—` | 待创建 | `@rogel-stone` | 开发中 |
 
 上面的任务行是当前已认领的真实任务；新增任务复制该格式逐项新增，未确定的信息保留占位。任务开始前确认负责人、目标、依赖和验收场景；任务分支创建后补上真实分支名，Issue/PR 创建后补上链接。Issue 可选；若仓库未启用 Issues，留空即可。互审人必须不是作者。状态使用“待开始、开发中、待评审、已合并、阻塞”；只在实际进入对应阶段时更新。不要将长期角色默认成每个任务的作者或评审人，每项任务都要按实际协作确认。
 
