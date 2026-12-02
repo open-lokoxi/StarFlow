@@ -36,8 +36,14 @@
 | `DEV-09：周期分桶、每日聚合与日占比计算`（依赖 DEV-08） | `@rogel-stone` | `—` | 创建分支后填写 | `—` | 创建 PR 后填写 | `@待填写` | 待开始 |
 | `DEV-06：导航、记账草稿和可替换服务连接`（依赖 DEV-01、DEV-03） | `@qwxy319` | `—` | `fix/dev-06-draft-lifecycle` | `—` | 已合并 | `@待填写` | 已合并 |
 | `DEV-07-A：账单与元数据业务/存储`（本阶段成员 A 范围） | `@CharOvO` | `—` | `feature/dev-07-bill-metadata-business` | `—` | 已合并 | `@rogel-stone` | 已合并 |
-| `G0：整改文档冻结与旧口径清理` | `@CharOvO` | `@qwxy319`、`@rogel-stone` | `docs/remediation-plan` | `—` | 文档分支提交后推送 | `@qwxy319`、`@rogel-stone` | 待评审 |
-| `G1：共享契约与底座落码` | `@CharOvO` | `@qwxy319`、`@rogel-stone` | 文档推送后创建 | `—` | 创建后填写 | `@待填写` | 待开始 |
+| `G0：整改文档冻结与旧口径清理` | `@CharOvO` | `@qwxy319`、`@rogel-stone` | `docs/remediation-plan` | `—` | `944b2e7` 已推送，待评审 | `@qwxy319`、`@rogel-stone` | 待评审 |
+| `G1：共享契约与底座落码` | `@CharOvO` | `@qwxy319`、`@rogel-stone` | `feature/remediation-v12` | `—` | `6fac442`，tag `g1-contracts-frozen` | `@待填写` | 待评审 |
+| `G2：查询、统计与图表` | `@rogel-stone` | `@CharOvO`、`@qwxy319` | `feature/remediation-v12` | `—` | `ead5d72` | `@待填写` | 待评审 |
+| `G3：FlatLaf 壳层与通用组件` | `@qwxy319` | `@CharOvO`、`@rogel-stone` | `feature/remediation-v12` | `—` | `206ed58` | `@待填写` | 待评审 |
+| `G4：记一笔双栏与右侧上下文` | `@qwxy319` | `@CharOvO`、`@rogel-stone` | `feature/remediation-v12` | `—` | `0e10c53` | `@待填写` | 待评审 |
+| `G5：账单详细整改` | `@qwxy319` | `@CharOvO`、`@rogel-stone` | `feature/remediation-v12` | `—` | `d2c23ae` 仅交接状态契约 | `@待填写` | 开发中 |
+| `G6-A：导入原子提交审查` | `@CharOvO` | `@rogel-stone` | `feature/a-g6-import-commit` | `—` | 待创建 | `@rogel-stone` | 开发中 |
+| `G7-A：单实例锁与启动恢复` | `@CharOvO` | `@qwxy319` | 从通过评审的集成基线创建 | `—` | 待创建 | `@qwxy319` | 待开始 |
 
 上面的任务行是当前已认领的真实任务；新增任务复制该格式逐项新增，未确定的信息保留占位。任务开始前确认负责人、目标、依赖和验收场景；任务分支创建后补上真实分支名，Issue/PR 创建后补上链接。Issue 可选；若仓库未启用 Issues，留空即可。互审人必须不是作者。状态使用“待开始、开发中、待评审、已合并、阻塞”；只在实际进入对应阶段时更新。不要将长期角色默认成每个任务的作者或评审人，每项任务都要按实际协作确认。
 
@@ -80,5 +86,44 @@
 | 页面与草稿 | B | A 检查服务边界；C 检查联动状态及统计请求参数 |
 | 统计与图表 | C | B 检查交互和组件契约；A 检查金额与日期边界 |
 | 导入 | C 核心、B 界面、A 事务审查 | 一起验证取消、重复候选、过期预览与整批失败 |
+
+## 整改阶段的同步开发方案
+
+整改不再由单人顺序完成全部页面。当前稳定集成基线为 `feature/remediation-v12@d2c23ae`；G1–G4 已推送，G5 只完成 `BillsPageState` 交接契约。
+
+### 分支模型
+
+| 分支 | 所有者 | 范围 | 同步来源 | 合并去向 |
+|---|---|---|---|---|
+| `docs/remediation-plan` | A | G0 文档与冻结契约 | `main` | PR 到 `main` |
+| `feature/remediation-v12` | 集成分支 | 已验证的 A/B/C 阶段成果，保持可编译 | `main`，并接收各成员 PR | PR 到 `main` |
+| `feature/b-g5-bills-ui`（待 B 创建） | B | `BillsView`、账单页交互、编辑弹层、导航轨、偏好接入 | `feature/remediation-v12` | PR 到 `feature/remediation-v12` |
+| `feature/a-g6-import-commit` | A | 导入原子提交、事务边界、错误码和测试 | `feature/remediation-v12` | PR 到 `feature/remediation-v12` |
+| `feature/a-g7-lifecycle`（后续） | A | 单实例锁、启动恢复、受控退出 | 通过评审的 `feature/remediation-v12` | PR 到 `feature/remediation-v12` |
+| `feature/c-g6-import-core`（建议） | C | CSV 解析、映射、去重、预览汇总 | `feature/remediation-v12` | PR 到 `feature/remediation-v12` |
+
+成员不直接改写共享集成分支。每项任务从最新集成基线切短分支，推送后开 PR；集成负责人只接受“编译通过 + 针对性测试 + 非作者评审”的 PR。
+
+### 日常同步节奏
+
+1. **每日开始**：先 `git fetch origin`，从 `origin/feature/remediation-v12` 创建或 rebase 当前任务分支；不跨分支 cherry-pick 未验收的半成品。
+2. **每日结束**：推送任务分支；在开发任务跟踪表更新状态、最后提交 SHA、未完成项和互审人。
+3. **共享契约变更**：先开 `chore/contract-update` 短分支，只改 DTO/接口/错误码及调用方，A/B/C 双人评审后再进入集成分支；个人功能分支随后 rebase。
+4. **集成检查点**：每个阶段 Gx 完成后统一更新 `development.md` 13.5/17 与 UI 规格第 17 节，不把计划项写成已完成。
+5. **冲突处理**：`pom.xml`、`AppContext.java`、`ErrorCode.java`、`ThemeManager.java`、`BillsView.java` 与第 5 章共享 DTO 采用单点变更；发生冲突时由该文件当前维护者合并，不各自保留两套实现。
+
+### 成员 A 的接续顺序
+
+1. 基于 `feature/remediation-v12@d2c23ae` 使用 `feature/a-g6-import-commit`，先补齐 `ImportService.commit` 的原子提交、revision 校验、去重计数和失败零部分写入测试。
+2. 等待 C 提供可提交的 `ImportSession` 预览后联调；A 不实现 CSV 列识别、分类建议或四阶段 UI。
+3. G6 通过 A/C 互审后，再从当时最新的集成基线创建 `feature/a-g7-lifecycle`，实现锁、恢复矩阵和受控退出。
+4. B 完成后通过 PR 将 G5 合入集成分支；A 在 G7 开始前必须 rebase 到包含 G5 的集成基线。
+
+### 交接边界
+
+- B 继续 G5：`BillsView` 接线、双图表布局、双日历、筛选排序、分组列表、导航轨、编辑弹层和 `UiPreferencesStore` 偏好，不从 A 的分支复制临时 UI。
+- C 继续 G6 核心：`ImportService.inspectFile/buildPreview/updateRow/applyBatchDecision` 与 CSV/去重算法，不直接写 `data.json`。
+- A 继续 G6 事务：`ImportService.commit`、`CommitCoordinator` 复用、失败恢复和计数校验，不承担导入页面交互。
+- 任何一方发现冻结契约需要变化，先停止实现并发起契约短分支评审，不在业务提交中顺带改名或改字段。
 
 当前 A、B、C 的 GitHub 账号已登记，初始化分工表已完成；具体开发任务另在开发任务跟踪表逐项记录负责人、协作者、互审人、分支和 PR，并按 Git 协作流程推进。
