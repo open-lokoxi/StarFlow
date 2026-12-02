@@ -4,6 +4,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -13,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.AbstractButton;
+import javax.swing.JDialog;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 
@@ -35,6 +37,9 @@ import com.starflow.application.entry.DefaultEntryService;
 import com.starflow.application.importing.StubImportService;
 import com.starflow.application.importing.UnavailableAiCategoryAdvisor;
 import com.starflow.application.preferences.UiPreferences;
+import com.starflow.application.query.BillQuery;
+import com.starflow.application.query.BillSortKey;
+import com.starflow.application.statistics.SelectionState;
 import com.starflow.application.preferences.UiPreferencesStore;
 import com.starflow.application.query.StubQueryService;
 import com.starflow.application.statistics.StubStatisticsService;
@@ -46,15 +51,43 @@ import com.starflow.application.result.ErrorCode;
 import com.starflow.application.result.Result;
 import com.starflow.domain.model.AppData;
 import com.starflow.domain.model.AppSnapshot;
+import com.starflow.domain.enums.BillType;
+import com.starflow.domain.enums.ViewMode;
 import com.starflow.domain.model.Bill;
 import com.starflow.support.DomainFixtures;
+import com.starflow.ui.bills.BillsPageState;
 import com.starflow.ui.bills.BillsView;
 import com.starflow.ui.navigation.PageId;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StarFlowWindowTest {
+    @Test
+    void billsPreferencesRoundTripFrozenPageState() {
+        BillsPageState defaults = new BillsPageState(null, ViewMode.MONTH,
+                LocalDate.of(2026, 11, 19), BillQuery.none(), BillSortKey.OCCURRED_DESC,
+                SelectionState.none(), 0, null);
+        BillsPageState state = new BillsPageState(
+                new com.starflow.domain.statistics.DateRange(LocalDate.of(2026, 10, 1),
+                        LocalDate.of(2026, 12, 1)),
+                ViewMode.WEEK, LocalDate.of(2026, 11, 20),
+                new BillQuery(java.util.Set.of(BillType.EXPENSE),
+                        java.util.Set.of(DomainFixtures.category().id()),
+                        java.util.Set.of(DomainFixtures.tag().id()), "咖啡", null),
+                BillSortKey.AMOUNT_DESC, SelectionState.none(), 123, null);
+        UiPreferences preferences = StarFlowWindow.withBillsState(UiPreferences.defaults(), state);
+        BillsPageState restored = StarFlowWindow.restoreBillsState(preferences, defaults);
+
+        assertEquals(ViewMode.WEEK, restored.granularityOverride());
+        assertEquals(LocalDate.of(2026, 11, 20), restored.anchorDate());
+        assertEquals(java.util.Set.of(BillType.EXPENSE), restored.query().types());
+        assertEquals(state.query().categoryIds(), restored.query().categoryIds());
+        assertEquals(state.query().tagIds(), restored.query().tagIds());
+        assertEquals("", restored.query().keyword());
+    }
+
     @Test
     void closeWaitsForBillWriteBeforeDisposingWindow() throws Exception {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
@@ -109,19 +142,20 @@ class StarFlowWindowTest {
             onEdt(() -> {
                 assertTrue(window.navigateForTest(PageId.BILLS));
                 BillsView billsView = window.billsViewForTest();
-                JTable table = table(billsView);
-                table.setRowSelectionInterval(0, 0);
                 button(billsView, "编辑").doClick();
                 return null;
             });
-            assertTrue(onEdt(() -> window.entryViewForTest().isEditing()));
-
+            JDialog editDialog = onEdt(() -> java.util.Arrays.stream(
+                            java.awt.Window.getWindows())
+                    .filter(JDialog.class::isInstance)
+                    .map(JDialog.class::cast)
+                    .filter(dialog -> "编辑账单".equals(dialog.getTitle()))
+                    .findFirst().orElse(null));
+            assertTrue(editDialog != null && editDialog.isShowing());
             onEdt(() -> {
-                window.navigateForTest(PageId.BILLS);
-                window.navigateForTest(PageId.ENTRY);
+                editDialog.dispose();
                 return null;
             });
-
             assertFalse(onEdt(() -> window.entryViewForTest().isEditing()));
         } finally {
             onEdt(() -> {

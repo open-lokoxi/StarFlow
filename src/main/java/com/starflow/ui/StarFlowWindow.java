@@ -6,6 +6,7 @@ import java.awt.Dimension;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.IntSupplier;
 
@@ -22,6 +23,7 @@ import javax.swing.SwingUtilities;
 import com.starflow.application.bill.BillService;
 import com.starflow.application.commit.DataChanged;
 import com.starflow.application.commit.DataChangedListener;
+import com.starflow.application.query.BillQuery;
 import com.starflow.application.entry.EntryDraftService;
 import com.starflow.application.metadata.DisabledReferenceReport;
 import com.starflow.application.metadata.MetadataService;
@@ -31,6 +33,7 @@ import com.starflow.bootstrap.AppPaths;
 import com.starflow.application.preferences.UiPreferences;
 import com.starflow.domain.model.AppSnapshot;
 import com.starflow.domain.model.Bill;
+import com.starflow.ui.bills.BillsPageState;
 import com.starflow.ui.bills.BillsView;
 import com.starflow.ui.entry.EntryPresenter;
 import com.starflow.ui.entry.EntryView;
@@ -64,7 +67,7 @@ public final class StarFlowWindow {
     private final AppContext context;
     private final BillService billService;
     private volatile AppSnapshot currentSnapshot;
-    private ReturnContext<BillsView.BillsPageState> editingReturnContext;
+    private ReturnContext<BillsPageState> editingReturnContext;
     private JDialog cleanupDialog;
     private ReferenceCleanupView cleanupView;
     private boolean closePending;
@@ -117,7 +120,8 @@ public final class StarFlowWindow {
 
         metadataView = new MetadataSettingsView(this::snapshot, metadataService, usageService,
                 this::backToEntry);
-        billsView = new BillsView(this::snapshot, billService, this::startEditingBill);
+        billsView = new BillsView(this::snapshot, billService, this::startEditingBill,
+                context.queryService(), context.statisticsService());
         metadataView.setOperationFinishedAction(this::resumePendingClose);
         billsView.setOperationFinishedAction(this::resumePendingClose);
         referenceBanner = new DisabledReferenceBanner(usageService);
@@ -148,6 +152,7 @@ public final class StarFlowWindow {
         });
         frame.setSize(1440, 900);
         frame.setLocationRelativeTo(null);
+        restoreBillsPreferences();
         showPage(PageId.ENTRY);
         entryView.loadPersistedDraft();
         refreshEntryOverview();
@@ -284,7 +289,7 @@ public final class StarFlowWindow {
     }
 
     private void openPrimary(PageId target) {
-        ReturnContext<BillsView.BillsPageState> returnContext = editingReturnContext;
+        ReturnContext<BillsPageState> returnContext = editingReturnContext;
         editingReturnContext = null;
         navigation.openPrimary(target);
         if (target == PageId.BILLS) {
@@ -345,7 +350,7 @@ public final class StarFlowWindow {
     }
 
     private void finishEditingBill(Bill bill) {
-        ReturnContext<BillsView.BillsPageState> context = editingReturnContext;
+        ReturnContext<BillsPageState> context = editingReturnContext;
         editingReturnContext = null;
         entryView.abandonEditing();
         openPrimary(PageId.BILLS);
@@ -362,6 +367,9 @@ public final class StarFlowWindow {
     }
 
     private void showPage(PageId pageId) {
+        if (navigation.currentPage() == PageId.BILLS && pageId != PageId.BILLS) {
+            rememberBillsPreferences();
+        }
         pageLayout.show(pages, pageId.name());
         selectNavigation(pageId);
         updateStatus(pageId);
@@ -392,7 +400,55 @@ public final class StarFlowWindow {
                 preferences.lastViewMode(), preferences.lastSelectedDate(),
                 preferences.lastCalendarMetric(), preferences.lastCategoryIds(),
                 preferences.lastTagIds());
-        preferencesStore.save(preferences);
+        savePreferences("侧栏设置已保存。");
+    }
+
+    private void savePreferences(String successStatus) {
+        com.starflow.application.result.Result<Void> result = preferencesStore.save(preferences);
+        if (result instanceof com.starflow.application.result.Result.Failure<?> failure) {
+            status.setText("界面偏好保存失败：" + failure.message());
+        } else if (successStatus != null) {
+            status.setText(successStatus);
+        }
+    }
+
+    private void rememberBillsPreferences() {
+        if (billsView == null) {
+            return;
+        }
+        BillsPageState state = billsView.captureState();
+        preferences = withBillsState(preferences, state);
+        savePreferences(null);
+    }
+
+    private void restoreBillsPreferences() {
+        if (preferences.lastViewMode() == null || preferences.lastSelectedDate() == null) {
+            return;
+        }
+        billsView.restoreState(restoreBillsState(preferences, billsView.captureState()));
+    }
+
+    static UiPreferences withBillsState(UiPreferences preferences, BillsPageState state) {
+        return new UiPreferences(preferences.sidebarCollapsed(), preferences.importAiEnabled(),
+                state.granularityOverride(), state.anchorDate(),
+                state.query().derivedCalendarMetric(), List.copyOf(state.query().categoryIds()),
+                List.copyOf(state.query().tagIds()));
+    }
+
+    static BillsPageState restoreBillsState(UiPreferences preferences, BillsPageState defaults) {
+        java.util.Set<com.starflow.domain.enums.BillType> types =
+                switch (preferences.lastCalendarMetric()) {
+                    case INCOME -> java.util.Set.of(com.starflow.domain.enums.BillType.INCOME);
+                    case EXPENSE -> java.util.Set.of(com.starflow.domain.enums.BillType.EXPENSE);
+                    case TOTAL -> java.util.Set.of();
+                };
+        BillQuery query = new BillQuery(types,
+                new java.util.LinkedHashSet<>(preferences.lastCategoryIds()),
+                new java.util.LinkedHashSet<>(preferences.lastTagIds()),
+                defaults.query().keyword(), defaults.query().importBatchId());
+        return new BillsPageState(defaults.outerRange(), preferences.lastViewMode(),
+                preferences.lastSelectedDate(), query, defaults.sortKey(), defaults.selection(),
+                defaults.scrollPosition(), defaults.selectedBillId());
     }
 
     protected int draftAction() {
@@ -474,6 +530,7 @@ public final class StarFlowWindow {
         }
         closePending = false;
         disposed = true;
+        rememberBillsPreferences();
         dataChangedDispatcher.dispose();
         try {
             windowDisposedAction.run();
