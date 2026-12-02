@@ -20,6 +20,7 @@ import com.starflow.domain.enums.PaymentMethod;
 import com.starflow.domain.enums.TimePrecision;
 import com.starflow.domain.statistics.AmountSummary;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EntryOverviewPanelTest {
@@ -36,6 +37,8 @@ class EntryOverviewPanelTest {
         assertTrue(findText(panel, "11 月概览"));
         assertTrue(findText(panel, "午餐"));
         assertTrue(findText(panel, "¥12.00"));
+        SwingUtilities.invokeAndWait(() -> panel.applyExpandedForTest(bill.id()));
+        assertEquals(bill.id(), panel.expandedBillId());
     }
 
     private static boolean findText(Container container, String text) {
