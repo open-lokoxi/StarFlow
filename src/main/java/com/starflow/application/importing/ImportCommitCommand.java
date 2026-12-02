@@ -11,6 +11,9 @@ public record ImportCommitCommand(
         List<ImportRowDraft> finalRows) {
     public ImportCommitCommand {
         Objects.requireNonNull(sessionId, "sessionId");
+        if (baseRevision < 0) {
+            throw new IllegalArgumentException("baseRevision 不能为负数。");
+        }
         Objects.requireNonNull(fileInfo, "fileInfo");
         finalRows = List.copyOf(Objects.requireNonNull(finalRows, "finalRows"));
     }
