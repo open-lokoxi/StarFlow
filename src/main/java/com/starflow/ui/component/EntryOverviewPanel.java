@@ -37,6 +37,7 @@ import com.starflow.domain.enums.BillType;
 import com.starflow.domain.enums.PaymentMethod;
 import com.starflow.domain.enums.TimePrecision;
 import com.starflow.domain.validation.Money;
+import com.starflow.ui.theme.IconLoader;
 import com.starflow.ui.theme.UiTokens;
 
 /** 记一笔右侧上下文栏：三张堆叠圆角白卡（本月概览、12个月迷你趋势、最近 4 条账单及点击详情浮层）。 */
@@ -52,6 +53,9 @@ public final class EntryOverviewPanel extends JPanel {
     private final JLabel balanceValue = new JLabel("¥0.00");
     private final MiniTrend trend = new MiniTrend();
     private final JPanel recent = new JPanel();
+    private final java.util.Map<UUID, RecentRowRef> recentRows = new java.util.LinkedHashMap<>();
+    private UUID expandedBillId;
+    private JPopupMenu activeDetailPopup;
     private Runnable viewAllAction = () -> { };
     private Consumer<UUID> viewDetailAction = ignored -> { };
     private Consumer<UUID> editAction = ignored -> { };
@@ -177,7 +181,9 @@ public final class EntryOverviewPanel extends JPanel {
             throw new IllegalStateException("右栏概览必须在 EDT 更新。");
         }
         recent.removeAll();
+        recentRows.clear();
         if (view == null) {
+            expandedBillId = null;
             monthTitle.setText("暂无概览");
             yearMeta.setText("");
             expenseValue.setText("¥0.00");
@@ -196,13 +202,74 @@ public final class EntryOverviewPanel extends JPanel {
         trend.setData(view.monthlyExpenseCents12(), view.month() - 1);
 
         for (BillView bill : view.recentBills()) {
-            recent.add(createRecentRow(bill));
+            UIComponents.RoundedPanel row = createRecentRow(bill);
+            recentRows.put(bill.id(), new RecentRowRef(row, bill));
+            if (bill.id().equals(expandedBillId)) {
+                applyExpandedStyle(row, true);
+            }
+            recent.add(row);
             recent.add(Box.createVerticalStrut(4));
+        }
+        if (expandedBillId != null && !recentRows.containsKey(expandedBillId)) {
+            expandedBillId = null;
         }
         if (view.recentBills().isEmpty()) {
             addEmptyRecent();
         }
         refreshLayout();
+    }
+
+    public UUID expandedBillId() {
+        return expandedBillId;
+    }
+
+    public void expandBill(UUID billId) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("右栏概览必须在 EDT 更新。");
+        }
+        expandedBillId = billId;
+        for (var entry : recentRows.entrySet()) {
+            applyExpandedStyle(entry.getValue().row(), entry.getKey().equals(billId));
+        }
+        RecentRowRef ref = billId == null ? null : recentRows.get(billId);
+        if (ref != null && ref.row().isShowing()) {
+            showRecentDetailPopover(ref.row(), ref.bill());
+        }
+    }
+
+    /** 测试辅助：模拟点击后保持展开锚点样式，不依赖真实窗口弹出。 */
+    void applyExpandedForTest(UUID billId) {
+        expandedBillId = billId;
+        for (var entry : recentRows.entrySet()) {
+            applyExpandedStyle(entry.getValue().row(), entry.getKey().equals(billId));
+        }
+    }
+
+    private record RecentRowRef(UIComponents.RoundedPanel row, BillView bill) {
+    }
+
+    private void applyExpandedStyle(UIComponents.RoundedPanel row, boolean active) {
+        row.setFillColor(active ? UiTokens.BRAND_SUBTLE : new Color(0, 0, 0, 0));
+        row.setBorderColor(active ? UiTokens.BRAND_BORDER : null);
+    }
+
+    private void closeRecentDetailPopover(boolean restoreFocus) {
+        JPopupMenu popup = activeDetailPopup;
+        activeDetailPopup = null;
+        if (popup != null) {
+            popup.setVisible(false);
+        }
+        UUID previous = expandedBillId;
+        expandedBillId = null;
+        for (RecentRowRef ref : recentRows.values()) {
+            applyExpandedStyle(ref.row(), false);
+        }
+        if (restoreFocus && previous != null) {
+            RecentRowRef ref = recentRows.get(previous);
+            if (ref != null) {
+                ref.row().requestFocusInWindow();
+            }
+        }
     }
 
     private void addEmptyRecent() {
@@ -214,7 +281,7 @@ public final class EntryOverviewPanel extends JPanel {
         recent.add(empty);
     }
 
-    private JPanel createRecentRow(BillView bill) {
+    private UIComponents.RoundedPanel createRecentRow(BillView bill) {
         UIComponents.RoundedPanel row = new UIComponents.RoundedPanel(
                 new BorderLayout(10, 0), 11, new Color(0, 0, 0, 0), null, false);
         row.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
@@ -222,20 +289,9 @@ public final class EntryOverviewPanel extends JPanel {
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
         row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
-        // 左侧分类色块徽章
-        Color catColor = parseHexColor(bill.categoryColorHex(),
-                bill.type() == BillType.INCOME ? UiTokens.INCOME : UiTokens.BRAND);
-        Color softBg = new Color(catColor.getRed(), catColor.getGreen(), catColor.getBlue(), 26);
-        JPanel badge = UIComponents.roundedBox(new BorderLayout(), 10, softBg, null, false,
-                new Insets(0, 0, 0, 0));
-        badge.setPreferredSize(new Dimension(32, 32));
-        badge.setMinimumSize(new Dimension(32, 32));
-        String badgeChar = bill.categoryName() == null || bill.categoryName().isBlank()
-                ? "账" : bill.categoryName().substring(0, 1);
-        JLabel badgeLabel = new JLabel(badgeChar, SwingConstants.CENTER);
-        badgeLabel.setFont(UiTokens.uiFont(13, Font.BOLD));
-        badgeLabel.setForeground(catColor);
-        badge.add(badgeLabel, BorderLayout.CENTER);
+        // 左侧分类语义图标徽章（对齐 Web 原型 .cat-card-icon）
+        JLabel badge = new JLabel(IconLoader.categoryBadgeIcon(
+                bill.categoryIconKey(), bill.categoryColorHex(), 32));
 
         // 中间用途 + 日期时间/分类
         JPanel info = new JPanel(new BorderLayout(0, 2));
@@ -268,13 +324,19 @@ public final class EntryOverviewPanel extends JPanel {
 
             @Override
             public void mouseExited(java.awt.event.MouseEvent event) {
-                row.setFillColor(new Color(0, 0, 0, 0));
-                row.setBorderColor(null);
+                boolean active = bill.id().equals(expandedBillId);
+                row.setFillColor(active ? UiTokens.BRAND_SUBTLE : new Color(0, 0, 0, 0));
+                row.setBorderColor(active ? UiTokens.BRAND_BORDER : null);
             }
 
             @Override
             public void mouseClicked(java.awt.event.MouseEvent event) {
-                showRecentDetailPopover(row, bill);
+                if (activeDetailPopup != null && activeDetailPopup.isVisible()
+                        && bill.id().equals(expandedBillId)) {
+                    closeRecentDetailPopover(true);
+                } else {
+                    showRecentDetailPopover(row, bill);
+                }
             }
         };
         row.addMouseListener(interaction);
@@ -285,13 +347,19 @@ public final class EntryOverviewPanel extends JPanel {
     }
 
     private void showRecentDetailPopover(UIComponents.RoundedPanel anchorRow, BillView bill) {
+        closeRecentDetailPopover(false);
+        expandedBillId = bill.id();
         JPopupMenu popup = new JPopupMenu();
         popup.setOpaque(false);
-        popup.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
+        popup.setBorder(BorderFactory.createEmptyBorder(3, 3, 6, 3));
 
         JPanel card = UIComponents.roundedBox(new BorderLayout(0, 10), 16,
                 UiTokens.ELEVATED_BG, UiTokens.BRAND_BORDER, false, new Insets(14, 16, 14, 16));
         card.setPreferredSize(new Dimension(Math.max(268, anchorRow.getWidth()), 224));
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UiTokens.BRAND_BORDER),
+                BorderFactory.createEmptyBorder(14, 16, 14, 16)));
+        card.putClientProperty("FlatLaf.style", "arc: 16; background: #FFFFFF; borderColor: #B8D8FF");
 
         // 顶部标题与金额
         JPanel top = new JPanel(new BorderLayout(8, 0));
@@ -356,21 +424,28 @@ public final class EntryOverviewPanel extends JPanel {
         actions.add(editBtn);
         card.add(actions, BorderLayout.SOUTH);
 
+
         popup.add(card);
-        anchorRow.setFillColor(UiTokens.BRAND_SUBTLE);
-        anchorRow.setBorderColor(UiTokens.BRAND_BORDER);
+        applyExpandedStyle(anchorRow, true);
         popup.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
             @Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) { }
             @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
-                anchorRow.setFillColor(new Color(0, 0, 0, 0));
-                anchorRow.setBorderColor(null);
+                if (activeDetailPopup == popup) {
+                    activeDetailPopup = null;
+                    expandedBillId = null;
+                    applyExpandedStyle(anchorRow, false);
+                }
             }
             @Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
-                anchorRow.setFillColor(new Color(0, 0, 0, 0));
-                anchorRow.setBorderColor(null);
+                if (activeDetailPopup == popup) {
+                    activeDetailPopup = null;
+                    expandedBillId = null;
+                    applyExpandedStyle(anchorRow, false);
+                }
             }
         });
-        popup.show(anchorRow, 0, anchorRow.getHeight() + 4);
+        activeDetailPopup = popup;
+        popup.show(anchorRow, 0, anchorRow.getHeight() + 6);
     }
 
     private static void addDetailRow(JPanel grid, int y, String label, String value) {

@@ -69,10 +69,19 @@ public final class StarFlowWindow {
     private final EntryNavigationController navigationController;
     private final SwingDataChangedDispatcher dataChangedDispatcher;
     private final MetadataUsageService usageService;
+    private final MetadataService metadataService;
     private final AppContext context;
     private final BillService billService;
+    private final java.util.concurrent.ExecutorService dialogExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+                Thread thread = new Thread(task, "starflow-dialog-background");
+                thread.setDaemon(true);
+                return thread;
+            });
     private volatile AppSnapshot currentSnapshot;
     private ReturnContext<BillsPageState> editingReturnContext;
+    private java.util.UUID editingRecentBillId;
+    private JDialog metadataDialog;
     private JDialog cleanupDialog;
     private ReferenceCleanupView cleanupView;
     private boolean closePending;
@@ -100,6 +109,7 @@ public final class StarFlowWindow {
         this.context = context;
         this.currentSnapshot = context.snapshot();
         this.usageService = usageService;
+        this.metadataService = metadataService;
         this.billService = billService;
         this.draftActionChooser = draftActionChooser;
         this.editActionChooser = editActionChooser;
@@ -113,6 +123,7 @@ public final class StarFlowWindow {
         frame.setUndecorated(false);
 
         entryView = new EntryView(context.clock(), this::snapshot, presenter, draftService);
+        entryView.setMetadataService(metadataService);
         entryView.setManageMetadataAction(this::openMetadataSettings);
         entryView.setSnapshotRefreshAction(this::refreshSnapshotViews);
         entryView.setOperationFinishedAction(this::resumePendingClose);
@@ -128,6 +139,8 @@ public final class StarFlowWindow {
                 this::backToEntry);
         billsView = new BillsView(this::snapshot, billService, this::startEditingBill,
                 context.queryService(), context.statisticsService());
+        billsView.setMetadataService(metadataService);
+        billsView.setManageMetadataAction(this::openMetadataSettings);
         importView = new ImportView(this::snapshot, context.importService(),
                 context.aiCategoryAdvisor(), preferencesStore);
         metadataView.setOperationFinishedAction(this::resumePendingClose);
@@ -303,8 +316,12 @@ public final class StarFlowWindow {
     }
 
     private void openPrimary(PageId target) {
+        if (navigation.currentPage() == PageId.BILLS && target != PageId.BILLS) {
+            rememberBillsPreferences();
+        }
         ReturnContext<BillsPageState> returnContext = editingReturnContext;
         editingReturnContext = null;
+        editingRecentBillId = null;
         navigation.openPrimary(target);
         if (target == PageId.BILLS) {
             billsView.refresh();
@@ -327,13 +344,52 @@ public final class StarFlowWindow {
 
     private void openMetadataSettings() {
         requireEventDispatchThread();
-        navigation.openSecondary(PageId.ENTRY_SETTINGS, ReturnContext.page(PageId.ENTRY));
         metadataView.refresh();
-        showPage(PageId.ENTRY_SETTINGS);
-        status.setText("管理分类和标签；返回后记账表单会完整保留并重新确认失效选项。");
+        if (metadataDialog != null && metadataDialog.isShowing()) {
+            metadataDialog.toFront();
+            return;
+        }
+        JDialog dialog = new JDialog(frame, "分类与标签管理", JDialog.ModalityType.APPLICATION_MODAL);
+        metadataDialog = dialog;
+        dialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        dialog.setContentPane(metadataView);
+        dialog.setSize(920, 640);
+        dialog.setMinimumSize(new Dimension(780, 520));
+        dialog.setLocationRelativeTo(frame);
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                closeMetadataDialog();
+            }
+        });
+        status.setText("管理分类和标签；关闭弹层后当前表单会完整保留并同步失效选项。");
+        dialog.setVisible(true);
+    }
+
+    private void closeMetadataDialog() {
+        if (metadataView.hasPendingWrite()) {
+            status.setText("分类或标签修改仍在保存；完成前不能关闭。");
+            return;
+        }
+        JDialog dialog = metadataDialog;
+        metadataDialog = null;
+        if (dialog != null) {
+            dialog.dispose();
+        }
+        pages.add(metadataView, PageId.ENTRY_SETTINGS.name());
+        entryView.reconcileSelections();
+        billsView.refresh();
+        metadataView.refresh();
+        referenceBanner.refresh();
+        updateStatus(navigation.currentPage());
+        status.setText("已关闭分类与标签管理；当前表单已完整保留。");
     }
 
     private void backToEntry() {
+        if (metadataDialog != null) {
+            closeMetadataDialog();
+            return;
+        }
         if (metadataView.hasPendingWrite()) {
             status.setText("分类或标签修改仍在保存；完成前不能返回。");
             return;
@@ -353,20 +409,32 @@ public final class StarFlowWindow {
         Bill bill = currentSnapshot.data().bills().stream()
                 .filter(value -> value.id().equals(billId)).findFirst().orElse(null);
         if (navigatePrimary(PageId.BILLS) && bill != null) {
-            billsView.locateDate(bill.occurredAt().toLocalDate());
+            billsView.locateBill(bill.id());
         }
     }
 
     private void editRecentBill(java.util.UUID billId) {
+        requireEventDispatchThread();
         Bill bill = currentSnapshot.data().bills().stream()
                 .filter(value -> value.id().equals(billId)).findFirst().orElse(null);
-        if (bill != null) {
-            startEditingBill(bill);
+        if (bill == null) {
+            return;
         }
+        com.starflow.ui.component.EditBillDialog dialog = new com.starflow.ui.component.EditBillDialog(
+                frame, bill, context.clock(), this::snapshot, billService,
+                metadataService, dialogExecutor, this::openMetadataSettings, saved -> {
+                    refreshSnapshotViews();
+                    if (saved != null) {
+                        entryView.expandRecentBill(saved.id());
+                    }
+                    status.setText("已保存最近账单并刷新右栏。");
+                });
+        dialog.showDialog();
     }
 
     private void startEditingBill(Bill bill) {
         requireEventDispatchThread();
+        editingRecentBillId = null;
         editingReturnContext = billsView.captureReturnContext();
         navigation.openPrimary(PageId.ENTRY);
         entryView.startEditing(bill, snapshot());
@@ -375,9 +443,18 @@ public final class StarFlowWindow {
     }
 
     private void finishEditingBill(Bill bill) {
+        java.util.UUID recentId = editingRecentBillId;
         ReturnContext<BillsPageState> context = editingReturnContext;
+        editingRecentBillId = null;
         editingReturnContext = null;
         entryView.abandonEditing();
+        if (recentId != null) {
+            showPage(PageId.ENTRY);
+            refreshEntryOverview();
+            entryView.expandRecentBill(bill != null ? bill.id() : recentId);
+            status.setText("已保存最近账单并恢复右栏展开状态。");
+            return;
+        }
         openPrimary(PageId.BILLS);
         if (context != null) {
             billsView.restoreReturnContext(context);
@@ -561,7 +638,12 @@ public final class StarFlowWindow {
         try {
             windowDisposedAction.run();
         } finally {
+            if (metadataDialog != null) {
+                metadataDialog.dispose();
+                metadataDialog = null;
+            }
             disposeReferenceCleanupResources();
+            dialogExecutor.shutdownNow();
             entryView.dispose();
             metadataView.dispose();
             billsView.dispose();
