@@ -118,6 +118,10 @@ public final class ImportView extends JPanel {
     private final Map<String, MappingField> mappingFields = new LinkedHashMap<>();
 
     private final JComboBox<BillSource> platformCombo = new JComboBox<>(IMPORT_SOURCES.toArray(BillSource[]::new));
+    private static final String SOURCE_ENTRY = "SOURCE_ENTRY";
+    private static final String SOURCE_FILE = "SOURCE_FILE";
+    private final CardLayout sourceLayout = new CardLayout();
+    private final JPanel sourceSwitch = new JPanel(sourceLayout);
     private final JPanel uploadPanel = new JPanel(new BorderLayout(0, 12));
     private final JPanel fileCard = new JPanel(new GridBagLayout());
     private final JButton chooseFileButton = new JButton("选择 CSV 文件");
@@ -425,11 +429,21 @@ public final class ImportView extends JPanel {
     }
 
     boolean dropAreaVisibleForTest() {
-        return uploadPanel.isVisible();
+        return SOURCE_ENTRY.equals(currentSourceCard());
     }
 
     boolean fileCardVisibleForTest() {
-        return fileCard.isVisible();
+        return SOURCE_FILE.equals(currentSourceCard());
+    }
+
+    private String currentSourceCard() {
+        for (java.awt.Component component : sourceSwitch.getComponents()) {
+            if (component.isVisible()) {
+                return component == uploadPanel ? SOURCE_ENTRY
+                        : component == fileCard ? SOURCE_FILE : "";
+            }
+        }
+        return "";
     }
 
     String fileErrorTextForTest() {
@@ -619,7 +633,8 @@ public final class ImportView extends JPanel {
         dropZone.add(chooseFileRow, BorderLayout.SOUTH);
         dropZone.setTransferHandler(new LocalFileDropHandler());
         uploadPanel.add(dropZone, BorderLayout.CENTER);
-        card.add(uploadPanel, BorderLayout.CENTER);
+        sourceSwitch.setOpaque(false);
+        sourceSwitch.add(uploadPanel, SOURCE_ENTRY);
 
         fileCard.setOpaque(true);
         fileCard.setBackground(UiTokens.ELEVATED_BG);
@@ -649,8 +664,8 @@ public final class ImportView extends JPanel {
         fileActions.add(removeFileButton);
         fileActions.add(continueFileButton);
         fileCard.add(fileActions, gbc);
-        fileCard.setVisible(false);
-        card.add(fileCard, BorderLayout.CENTER);
+        sourceSwitch.add(fileCard, SOURCE_FILE);
+        card.add(sourceSwitch, BorderLayout.CENTER);
 
         fileErrorLabel.setForeground(UiTokens.ERROR);
         fileErrorLabel.setVisible(false);
@@ -1041,7 +1056,6 @@ public final class ImportView extends JPanel {
             fileNameLabel.setText("尚未选择文件");
             fileSizeLabel.setText(" ");
             fileSourceLabel.setText(" ");
-            fileCard.setVisible(false);
             showUploadEntry(true, true);
             return;
         }
@@ -1050,17 +1064,18 @@ public final class ImportView extends JPanel {
         BillSource platform = selectedPlatform();
         fileSourceLabel.setText("来源平台：" + sourceLabel(platform));
         showUploadEntry(false, false);
-        fileCard.setVisible(true);
         updateControls();
         revalidate();
         repaint();
     }
 
     private void showUploadEntry(boolean visible, boolean mainEntry) {
-        uploadPanel.setVisible(visible);
+        sourceLayout.show(sourceSwitch, visible ? SOURCE_ENTRY : SOURCE_FILE);
         dropTitleLabel.setVisible(mainEntry);
         dropHintLabel.setVisible(mainEntry);
         chooseFileRow.setVisible(mainEntry);
+        sourceSwitch.revalidate();
+        sourceSwitch.repaint();
     }
 
     private void setFileError(String message) {

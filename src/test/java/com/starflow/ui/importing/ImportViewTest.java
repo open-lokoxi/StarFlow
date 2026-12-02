@@ -76,17 +76,21 @@ class ImportViewTest {
     @Test
     void startsAtSelectFileWithFourStepBarAndHidesDropAreaAfterSelection() throws Exception {
         Fixture fixture = fixture(false, false);
-        onEdt(() -> {
-            assertEquals(ImportView.Stage.SELECT_FILE, fixture.view.stage());
-            assertEquals(4, fixture.view.stepLabelsForTest().size());
-            assertTrue(fixture.view.dropAreaVisibleForTest());
+        try {
+            onEdt(() -> {
+                assertEquals(ImportView.Stage.SELECT_FILE, fixture.view.stage());
+                assertEquals(4, fixture.view.stepLabelsForTest().size());
+                assertTrue(fixture.view.dropAreaVisibleForTest());
+                assertFalse(fixture.view.fileCardVisibleForTest());
 
-            fixture.view.selectFileForTest(FILE.toFile().toPath());
-            assertFalse(fixture.view.dropAreaVisibleForTest());
-            assertTrue(fixture.view.fileCardVisibleForTest());
-            return null;
-        });
-        fixture.close();
+                fixture.view.selectFileForTest(FILE.toFile().toPath());
+                assertFalse(fixture.view.dropAreaVisibleForTest());
+                assertTrue(fixture.view.fileCardVisibleForTest());
+                return null;
+            });
+        } finally {
+            fixture.close();
+        }
     }
 
     @Test
