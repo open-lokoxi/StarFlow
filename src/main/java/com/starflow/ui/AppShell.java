@@ -31,8 +31,8 @@ import com.starflow.ui.theme.UiTokens;
 
 /** Windows 风格壳层：自绘标题栏、三项折叠导航、AI 占位和状态栏。 */
 public final class AppShell extends JPanel {
-    private static final int EXPANDED_WIDTH = 196;
-    private static final int COLLAPSED_WIDTH = 64;
+    private static final int EXPANDED_WIDTH = 252;
+    private static final int COLLAPSED_WIDTH = 72;
     private final JPanel sidebar = new JPanel(new BorderLayout());
     private final JPanel navigation = new JPanel();
     private final Map<PageId, JButton> buttons = new EnumMap<>(PageId.class);
@@ -137,7 +137,7 @@ public final class AppShell extends JPanel {
         controls.add(windowButton("close", "关闭", event -> frame.dispatchEvent(
                 new java.awt.event.WindowEvent(frame, java.awt.event.WindowEvent.WINDOW_CLOSING)), true));
         title.add(controls, BorderLayout.EAST);
-        title.setPreferredSize(new Dimension(0, 44));
+        title.setPreferredSize(new Dimension(0, UiTokens.TITLE_BAR_HEIGHT));
         return title;
     }
 
@@ -146,7 +146,7 @@ public final class AppShell extends JPanel {
         JButton button = new JButton(IconLoader.load(icon, 14, UiTokens.TEXT_PRIMARY));
         button.setToolTipText(tooltip);
         button.setFocusable(true);
-        button.setPreferredSize(new Dimension(46, 44));
+        button.setPreferredSize(new Dimension(46, UiTokens.TITLE_BAR_HEIGHT));
         button.setBorder(BorderFactory.createEmptyBorder());
         button.setContentAreaFilled(false);
         button.setOpaque(true);
@@ -217,7 +217,8 @@ public final class AppShell extends JPanel {
 
         navigation.setOpaque(false);
         navigation.setLayout(new BoxLayout(navigation, BoxLayout.Y_AXIS));
-        navigation.add(Box.createVerticalStrut(10));
+        navigation.add(Box.createVerticalStrut(18));
+        navigation.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
         addNavigation(PageId.ENTRY, "plus", "记一笔");
         addNavigation(PageId.BILLS, "list", "账单详细");
         addNavigation(PageId.IMPORT, "upload", "导入账单");
@@ -226,7 +227,10 @@ public final class AppShell extends JPanel {
         ai.setIcon(IconLoader.load("sparkles", 18, UiTokens.TEXT_SECONDARY));
         ai.setToolTipText("AI 建议 / 后续功能 / 当前尚未开放");
         ai.setHorizontalAlignment(SwingConstants.LEFT);
-        ai.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+        ai.setBorder(BorderFactory.createEmptyBorder(11, 14, 11, 14));
+        ai.setFont(UiTokens.uiFont(14, Font.PLAIN));
+        ai.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        ai.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         ai.setContentAreaFilled(false);
         ai.setFocusable(true);
         ai.addActionListener(event -> showAiInfo(ai));
@@ -248,14 +252,17 @@ public final class AppShell extends JPanel {
         button.putClientProperty("label", label);
         button.setHorizontalAlignment(SwingConstants.LEFT);
         button.setIconTextGap(12);
-        button.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+        button.setFont(UiTokens.uiFont(14, Font.PLAIN));
+        button.setBorder(BorderFactory.createEmptyBorder(11, 14, 11, 14));
+        button.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         button.setBackground(UiTokens.SIDEBAR_BG);
         button.setForeground(UiTokens.TEXT_PRIMARY);
         button.setContentAreaFilled(true);
         button.setFocusable(true);
         button.addActionListener(event -> navigationHandler.accept(pageId));
         navigation.add(button);
-        navigation.add(Box.createVerticalStrut(4));
+        navigation.add(Box.createVerticalStrut(6));
         buttons.put(pageId, button);
     }
 

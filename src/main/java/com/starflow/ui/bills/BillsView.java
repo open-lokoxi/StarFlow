@@ -246,8 +246,12 @@ public final class BillsView extends JPanel {
             }
         });
         pageScroll.setBorder(BorderFactory.createEmptyBorder());
+        pageScroll.getViewport().setBackground(UiTokens.APP_BG);
+        pageScroll.setBackground(UiTokens.APP_BG);
         pageScroll.getVerticalScrollBar().setUnitIncrement(18);
         pageScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        pageContent.setOpaque(true);
+        pageContent.setBackground(UiTokens.APP_BG);
         pageContent.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
         pageContent.add(header(), BorderLayout.NORTH);
         pageContent.add(body(), BorderLayout.CENTER);
@@ -1089,93 +1093,108 @@ public final class BillsView extends JPanel {
     }
 
     private JPanel header() {
-        JPanel outer = new JPanel(new BorderLayout(0, 10));
-        outer.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiTokens.BORDER),
-                BorderFactory.createEmptyBorder(14, 18, 14, 18)));
-        outer.setBackground(UiTokens.ELEVATED_BG);
+        JPanel outer = new JPanel(new BorderLayout(0, 14));
+        outer.setOpaque(false);
         JPanel titleRow = new JPanel(new BorderLayout());
-        JPanel titleLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        titleLeft.setOpaque(false);
-        JLabel title = new JLabel("账单详细");
-        title.setFont(UiTokens.uiFont(24, java.awt.Font.BOLD));
-        titleLeft.add(title);
-        titleLeft.add(new JLabel("时间范围"));
-        titleLeft.add(openRangeButton);
-        titleLeft.add(clearRangeButton);
-        titleLeft.add(outerRangeLabel);
-        titleRow.add(titleLeft, BorderLayout.WEST);
+        titleRow.setOpaque(false);
+        titleRow.add(com.starflow.ui.component.UIComponents.pageHeader("账单详细",
+                "查看收支趋势、筛选账单并恢复上次的浏览上下文。"), BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        actions.setOpaque(false);
         actions.add(refreshButton);
         actions.add(editButton);
         actions.add(deleteButton);
         titleRow.add(actions, BorderLayout.EAST);
         outer.add(titleRow, BorderLayout.NORTH);
-        JPanel summaries = new JPanel(new GridLayout(3, 1, 0, 2));
+
+        JPanel rangeCard = com.starflow.ui.component.UIComponents.card(new BorderLayout(12, 8));
+        JPanel rangeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        rangeRow.setOpaque(false);
+        JLabel rangeTitle = new JLabel("时间范围");
+        rangeTitle.setFont(UiTokens.uiFont(13, java.awt.Font.BOLD));
+        rangeRow.add(rangeTitle);
+        rangeRow.add(openRangeButton);
+        rangeRow.add(clearRangeButton);
+        rangeRow.add(outerRangeLabel);
+        rangeCard.add(rangeRow, BorderLayout.NORTH);
+
+        JPanel summaries = new JPanel(new GridLayout(2, 1, 0, 4));
         summaries.setOpaque(false);
         summaries.add(outerSummary);
         summaries.add(selectionTotal);
+        rangeCard.add(summaries, BorderLayout.CENTER);
+
         JPanel typeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         typeRow.setOpaque(false);
         typeRow.add(new JLabel("图表类型"));
         typeRow.add(totalTypeButton);
         typeRow.add(incomeTypeButton);
         typeRow.add(expenseTypeButton);
-        summaries.add(typeRow);
-        outer.add(summaries, BorderLayout.CENTER);
+        rangeCard.add(typeRow, BorderLayout.SOUTH);
+        outer.add(rangeCard, BorderLayout.CENTER);
         return outer;
     }
 
     private JPanel body() {
-        JPanel charts = new JPanel(new GridLayout(1, 2, 12, 0));
+        JPanel charts = new JPanel(new GridLayout(1, 2, 14, 0));
         charts.add(chartCard("总览柱状图", overviewChart, true));
         charts.add(chartCard("每日消费热力点阵", heatmap, false));
         charts.setMaximumSize(new Dimension(Integer.MAX_VALUE, 360));
 
-        JPanel filters = new JPanel(new GridLayout(0, 2, 6, 4));
-        filters.setBorder(BorderFactory.createTitledBorder("公共筛选"));
-        filters.add(new JLabel("粒度"));
-        filters.add(periodMode);
-        filters.add(new JLabel("锚点日期"));
-        filters.add(anchorDate);
-        filters.add(new JLabel("类型"));
-        filters.add(typeButtons());
-        filters.add(new JLabel("分类"));
-        filters.add(categorySelector);
-        filters.add(new JLabel("已选分类"));
-        filters.add(categoryChips);
-        filters.add(new JLabel("标签"));
-        filters.add(tagInput);
-        filters.add(new JLabel("已选标签"));
-        filters.add(tagChips);
-        filters.add(new JLabel("导入批次"));
-        filters.add(importBatchFilter);
-        filters.add(new JLabel("关键词"));
-        filters.add(keywordFilter);
-        filters.add(new JLabel("排序"));
-        filters.add(sortOption);
-        filters.add(clearFiltersButton);
+        JPanel filterCard = com.starflow.ui.component.UIComponents.card(new BorderLayout(0, 10));
+        filterCard.add(com.starflow.ui.component.UIComponents.sectionTitle("筛选与排序"),
+                BorderLayout.NORTH);
+        JPanel filterGrid = new JPanel(new GridLayout(0, 4, 10, 8));
+        filterGrid.setOpaque(false);
+        filterGrid.add(labeled("粒度", periodMode));
+        filterGrid.add(labeled("锚点日期", anchorDate));
+        filterGrid.add(labeled("类型", typeButtons()));
+        filterGrid.add(labeled("导入批次", importBatchFilter));
+        filterGrid.add(labeled("分类", categorySelector));
+        filterGrid.add(labeled("标签", tagInput));
+        filterGrid.add(labeled("关键词", keywordFilter));
+        JPanel sortAndClear = new JPanel(new BorderLayout(6, 0));
+        sortAndClear.setOpaque(false);
+        sortAndClear.add(sortOption, BorderLayout.CENTER);
+        sortAndClear.add(clearFiltersButton, BorderLayout.EAST);
+        filterGrid.add(labeled("排序", sortAndClear));
+        filterCard.add(filterGrid, BorderLayout.CENTER);
 
-        JPanel listPanel = new JPanel(new BorderLayout());
+        JPanel chipRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        chipRow.setOpaque(false);
+        chipRow.add(new JLabel("已选"));
+        chipRow.add(categoryChips);
+        chipRow.add(tagChips);
+        filterCard.add(chipRow, BorderLayout.SOUTH);
+
+        JPanel listPanel = com.starflow.ui.component.UIComponents.card(new BorderLayout(0, 8));
         listPanel.add(flatModeNotice, BorderLayout.NORTH);
         billTable.setFillsViewportHeight(false);
         listPanel.add(billTable, BorderLayout.CENTER);
         listPanel.add(emptyState, BorderLayout.SOUTH);
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, filters, listPanel);
-        split.setResizeWeight(0.25);
-        split.setBorder(BorderFactory.createEmptyBorder());
 
         JPanel content = new JPanel();
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
         content.add(charts);
-        content.add(Box.createVerticalStrut(12));
-        content.add(split);
-        split.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        content.add(Box.createVerticalStrut(14));
+        content.add(filterCard);
+        content.add(Box.createVerticalStrut(14));
+        content.add(listPanel);
+        listPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
         dateRail.setPreferredSize(new Dimension(40, 0));
         JPanel page = new JPanel(new BorderLayout());
+        page.setOpaque(false);
         page.add(content, BorderLayout.CENTER);
         page.add(dateRail, BorderLayout.EAST);
         return page;
+    }
+
+    private static JPanel labeled(String label, java.awt.Component component) {
+        JPanel panel = new JPanel(new BorderLayout(0, 4));
+        panel.setOpaque(false);
+        panel.add(com.starflow.ui.component.UIComponents.secondary(label), BorderLayout.NORTH);
+        panel.add(component, BorderLayout.CENTER);
+        return panel;
     }
 
     private JPanel typeButtons() {

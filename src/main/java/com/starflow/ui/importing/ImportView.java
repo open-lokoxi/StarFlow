@@ -564,19 +564,21 @@ public final class ImportView extends JPanel {
     }
 
     private JPanel header() {
-        JPanel panel = new JPanel(new BorderLayout(0, 12));
+        JPanel panel = new JPanel(new BorderLayout(0, 16));
         panel.setOpaque(false);
-        JLabel title = new JLabel("导入账单");
-        title.setFont(UiTokens.uiFont(24, Font.BOLD));
-        title.setForeground(UiTokens.TEXT_PRIMARY);
-        panel.add(title, BorderLayout.NORTH);
+        panel.add(com.starflow.ui.component.UIComponents.pageHeader("导入账单",
+                "选择本地 CSV，确认识别结果，逐行处理后可原子写入账本。"), BorderLayout.NORTH);
 
-        JPanel steps = new JPanel(new GridLayout(1, STEP_LABELS.length, 8, 0));
-        steps.setOpaque(false);
+        JPanel steps = new JPanel(new GridLayout(1, STEP_LABELS.length, 10, 0));
+        steps.setOpaque(true);
+        steps.setBackground(UiTokens.ELEVATED_BG);
+        steps.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UiTokens.BORDER),
+                BorderFactory.createEmptyBorder(7, 7, 7, 7)));
         for (String text : STEP_LABELS) {
             JLabel label = new JLabel(text, SwingConstants.CENTER);
             label.setOpaque(true);
-            label.setBorder(BorderFactory.createEmptyBorder(9, 10, 9, 10));
+            label.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
             label.setFont(UiTokens.uiFont(13, Font.BOLD));
             stepLabels.add(label);
             steps.add(label);
@@ -586,19 +588,20 @@ public final class ImportView extends JPanel {
     }
 
     private JPanel selectFileCard() {
-        JPanel card = new JPanel(new BorderLayout(0, 12));
-        card.setBackground(UiTokens.CONTENT_BG);
+        JPanel card = com.starflow.ui.component.UIComponents.card(new BorderLayout(0, 18));
         card.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(UiTokens.BORDER),
-                BorderFactory.createEmptyBorder(18, 18, 18, 18)));
+                BorderFactory.createEmptyBorder(22, 24, 22, 24)));
 
         JPanel platformBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         platformBar.setOpaque(false);
-        platformBar.add(new JLabel("来源平台"));
-        platformCombo.setPreferredSize(new Dimension(140, UiTokens.CONTROL_HEIGHT));
+        JLabel platformLabel = new JLabel("来源平台");
+        platformLabel.setFont(UiTokens.uiFont(13, Font.BOLD));
+        platformBar.add(platformLabel);
+        platformCombo.setPreferredSize(new Dimension(160, UiTokens.CONTROL_HEIGHT));
         platformBar.add(platformCombo);
-        JLabel hint = new JLabel("仅支持本地 CSV；Excel 请先导出为 CSV。");
-        hint.setForeground(UiTokens.TEXT_SECONDARY);
+        JLabel hint = com.starflow.ui.component.UIComponents.secondary(
+                "仅支持本地 CSV；Excel 请先导出为 CSV。");
         platformBar.add(Box.createHorizontalStrut(10));
         platformBar.add(hint);
         card.add(platformBar, BorderLayout.NORTH);
@@ -690,7 +693,8 @@ public final class ImportView extends JPanel {
         sampleArea.setBackground(UiTokens.ELEVATED_BG);
         sampleArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         JScrollPane sampleScroll = new JScrollPane(sampleArea);
-        sampleScroll.setPreferredSize(new Dimension(900, 150));
+        sampleScroll.setPreferredSize(new Dimension(520, 150));
+        sampleScroll.setMinimumSize(new Dimension(320, 120));
         content.add(sampleScroll);
         content.add(Box.createVerticalStrut(12));
 
@@ -1867,7 +1871,7 @@ public final class ImportView extends JPanel {
         gbc.weightx = gridx == 2 ? 0.2 : 0.4;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         if (component instanceof javax.swing.JComponent swingComponent) {
-            swingComponent.setPreferredSize(new Dimension(130, UiTokens.CONTROL_HEIGHT));
+            swingComponent.setPreferredSize(new Dimension(150, UiTokens.CONTROL_HEIGHT));
         }
         panel.add(component, gbc);
     }

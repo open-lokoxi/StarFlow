@@ -14,6 +14,7 @@ public final class UiTokens {
     public static final Color TEXT_PRIMARY = new Color(0x1D1D1F);
     public static final Color TEXT_SECONDARY = new Color(0x6E6E73);
     public static final Color TEXT_TERTIARY = new Color(0x86868B);
+    public static final Color TEXT_PLACEHOLDER = new Color(0xA1A1A6);
     public static final Color BORDER = new Color(0xE5E5EA);
     public static final Color BORDER_STRONG = new Color(0xD1D1D6);
     public static final Color BRAND = new Color(0x0071E3);
@@ -32,8 +33,9 @@ public final class UiTokens {
     public static final Color FOCUS = new Color(0x0071E3);
     public static final int RADIUS_CARD = 12;
     public static final int RADIUS_CONTROL = 8;
-    public static final int PAGE_PADDING = 24;
-    public static final int CONTROL_HEIGHT = 36;
+    public static final int PAGE_PADDING = 28;
+    public static final int CONTROL_HEIGHT = 38;
+    public static final int TITLE_BAR_HEIGHT = 54;
 
     private UiTokens() {
     }
