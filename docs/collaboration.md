@@ -42,8 +42,10 @@
 | `G3：FlatLaf 壳层与通用组件` | `@qwxy319` | `@CharOvO`、`@rogel-stone` | `feature/remediation-v12` | `—` | `206ed58` | `@待填写` | 待评审 |
 | `G4：记一笔双栏与右侧上下文` | `@qwxy319` | `@CharOvO`、`@rogel-stone` | `feature/remediation-v12` | `—` | `0e10c53` | `@待填写` | 待评审 |
 | `G5：账单详细整改` | `@qwxy319` | `@CharOvO`、`@rogel-stone` | `feature/remediation-v12` | `—` | `d2c23ae` 仅交接状态契约 | `@待填写` | 开发中 |
-| `G6-A：导入原子提交审查` | `@CharOvO` | `@rogel-stone` | `feature/a-g6-import-commit` | `—` | 待创建 | `@rogel-stone` | 开发中 |
-| `G7-A：单实例锁与启动恢复` | `@CharOvO` | `@qwxy319` | 从通过评审的集成基线创建 | `—` | 待创建 | `@qwxy319` | 待开始 |
+| `G6-C：CSV 解析与导入预览核心` | `@rogel-stone` | `@CharOvO` | `feature/c-g6-import-core` | `—` | 核心已移植并合入集成分支 `94bc6f4` | `@CharOvO` | 待复审 |
+| `G6-A：导入原子提交` | `@CharOvO` | `@rogel-stone` | `feature/a-g6-import-commit` | `—` | 已合入 `47d5f56` | `@rogel-stone` | 已完成 |
+| `G7-A：单实例锁与启动恢复` | `@CharOvO` | `@qwxy319` | `feature/a-g7-lifecycle` | `—` | 已合入 `c94af02` | `@qwxy319` | 已完成 |
+| `G6-B：导入四阶段 UI 与批次跳转` | `@qwxy319` | `@CharOvO`、`@rogel-stone` | G5 完成后创建 | `—` | 待创建 | `@rogel-stone` | 待开始 |
 
 上面的任务行是当前已认领的真实任务；新增任务复制该格式逐项新增，未确定的信息保留占位。任务开始前确认负责人、目标、依赖和验收场景；任务分支创建后补上真实分支名，Issue/PR 创建后补上链接。Issue 可选；若仓库未启用 Issues，留空即可。互审人必须不是作者。状态使用“待开始、开发中、待评审、已合并、阻塞”；只在实际进入对应阶段时更新。不要将长期角色默认成每个任务的作者或评审人，每项任务都要按实际协作确认。
 
@@ -89,7 +91,7 @@
 
 ## 整改阶段的同步开发方案
 
-整改不再由单人顺序完成全部页面。当前稳定集成基线为 `feature/remediation-v12@d2c23ae`；G1–G4 已推送，G5 只完成 `BillsPageState` 交接契约。
+整改不再由单人顺序完成全部页面。当前稳定集成基线为 `feature/remediation-v12@94bc6f4`；G1–G4、G6-C 导入核心、G6-A 原子提交和 G7 生命周期已推送，G5 仅完成 `BillsPageState` 交接契约。
 
 ### 分支模型
 
