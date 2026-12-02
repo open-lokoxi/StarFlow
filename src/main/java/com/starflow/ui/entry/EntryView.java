@@ -88,6 +88,8 @@ public final class EntryView extends JPanel {
     private final JPanel tagPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
     private final Map<UUID, JCheckBox> tagChecks = new LinkedHashMap<>();
     private final JComboBox<PaymentChoice> paymentBox = new JComboBox<>();
+    private final JPanel paymentButtonsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    private final List<JButton> paymentButtons = new ArrayList<>();
     private final JTextArea noteArea = new JTextArea(4, 30);
     private final JTextField aiInput = new JTextField();
     private final JButton parseAiButton = new JButton("解析");
@@ -560,6 +562,10 @@ public final class EntryView extends JPanel {
         overviewPanel.setViewAllAction(action);
     }
 
+    public void setOverviewViewDetailAction(Consumer<UUID> action) {
+        overviewPanel.setViewDetailAction(action);
+    }
+
     public void setOverviewEditAction(java.util.function.Consumer<UUID> action) {
         overviewPanel.setEditAction(action);
     }
@@ -662,7 +668,7 @@ public final class EntryView extends JPanel {
         gbc.anchor = GridBagConstraints.WEST;
         int row = 0;
 
-        // 1. Segmented type control + manage metadata link
+        // 1. Segmented type control
         JPanel topRow = new JPanel(new BorderLayout(12, 0));
         topRow.setOpaque(false);
         JPanel segmented = com.starflow.ui.component.UIComponents.roundedBox(
@@ -674,9 +680,6 @@ public final class EntryView extends JPanel {
         segmented.add(expenseType);
         segmented.add(incomeType);
         topRow.add(segmented, BorderLayout.WEST);
-
-        com.starflow.ui.component.UIComponents.styleLinkButton(manageMetadataButton);
-        topRow.add(manageMetadataButton, BorderLayout.EAST);
 
         gbc.gridy = row++;
         gbc.insets = new Insets(0, 0, 14, 0);
@@ -717,12 +720,23 @@ public final class EntryView extends JPanel {
         gbc.insets = new Insets(0, 0, 14, 0);
         card.add(fieldBlock("用途", purposeField, purposeError), gbc);
 
-        // 4. Category
+        // 4. Category (with manage metadata link aligned on the right, matching web prototype)
         categoryBox.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.PLAIN));
         categoryBox.setPreferredSize(new Dimension(240, com.starflow.ui.theme.UiTokens.CONTROL_HEIGHT));
+        JPanel catBlock = new JPanel(new BorderLayout(0, 5));
+        catBlock.setOpaque(false);
+        JPanel catLabelBar = new JPanel(new BorderLayout());
+        catLabelBar.setOpaque(false);
+        catLabelBar.add(com.starflow.ui.component.UIComponents.fieldLabel("分类（必选）"), BorderLayout.WEST);
+        com.starflow.ui.component.UIComponents.styleLinkButton(manageMetadataButton);
+        catLabelBar.add(manageMetadataButton, BorderLayout.EAST);
+        catBlock.add(catLabelBar, BorderLayout.NORTH);
+        catBlock.add(categoryBox, BorderLayout.CENTER);
+        categoryError.setFont(com.starflow.ui.theme.UiTokens.uiFont(12, java.awt.Font.PLAIN));
+        catBlock.add(categoryError, BorderLayout.SOUTH);
         gbc.gridy = row++;
         gbc.insets = new Insets(0, 0, 14, 0);
-        card.add(fieldBlock("分类（必选）", categoryBox, categoryError), gbc);
+        card.add(catBlock, gbc);
 
         // 5. Date & Optional Time (2-column)
         dateField.setName("entry.date");
@@ -752,12 +766,11 @@ public final class EntryView extends JPanel {
         gbc.insets = new Insets(0, 0, 14, 0);
         card.add(fieldBlock("标签（最多 10 个）", tagBox, tagError), gbc);
 
-        // 7. Payment method
-        paymentBox.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.PLAIN));
-        paymentBox.setPreferredSize(new Dimension(240, com.starflow.ui.theme.UiTokens.CONTROL_HEIGHT));
+        // 7. Payment method (button pills matching web prototype, synced with paymentBox)
+        paymentButtonsPanel.setOpaque(false);
         gbc.gridy = row++;
         gbc.insets = new Insets(0, 0, 14, 0);
-        card.add(fieldBlock("支付方式", paymentBox, null), gbc);
+        card.add(fieldBlock("支付方式", paymentButtonsPanel, null), gbc);
 
         // 8. Note
         noteArea.setFont(com.starflow.ui.theme.UiTokens.uiFont(14, java.awt.Font.PLAIN));
@@ -960,6 +973,7 @@ public final class EntryView extends JPanel {
         } else {
             persistedDraftPresent = false;
             draftLoadFailed = false;
+            status.setText(DRAFT_NOT_SAVED_MESSAGE);
         }
         operationFinished.run();
     }
@@ -1286,7 +1300,10 @@ public final class EntryView extends JPanel {
     private void rebuildPaymentOptions() {
         PaymentMethod selected = selectedPaymentMethod;
         paymentBox.removeAllItems();
-        paymentBox.addItem(new PaymentChoice("未选择", null));
+        paymentButtonsPanel.removeAll();
+        paymentButtons.clear();
+        paymentBox.addItem(new PaymentChoice("未指定", null));
+        addPaymentPill("未指定", null);
         for (PaymentMethod method : PaymentMethod.values()) {
             String label = switch (method) {
                 case WECHAT -> "微信";
@@ -1296,8 +1313,39 @@ public final class EntryView extends JPanel {
                 case OTHER -> "其他";
             };
             paymentBox.addItem(new PaymentChoice(label, method));
+            addPaymentPill(label, method);
         }
+        paymentButtonsPanel.revalidate();
+        paymentButtonsPanel.repaint();
         setSelectedPayment(selected);
+    }
+
+    private void addPaymentPill(String label, PaymentMethod method) {
+        JButton btn = new JButton(label);
+        btn.putClientProperty("paymentMethod", method);
+        btn.setFont(com.starflow.ui.theme.UiTokens.uiFont(13, java.awt.Font.PLAIN));
+        btn.setMargin(new Insets(6, 14, 6, 14));
+        btn.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        btn.addActionListener(event -> {
+            if (!busy && !submitting && !cleanupPending) {
+                setSelectedPayment(method);
+            }
+        });
+        paymentButtons.add(btn);
+        paymentButtonsPanel.add(btn);
+    }
+
+    private void refreshPaymentButtonStyles() {
+        for (JButton btn : paymentButtons) {
+            PaymentMethod method = (PaymentMethod) btn.getClientProperty("paymentMethod");
+            boolean active = method == selectedPaymentMethod;
+            if (active) {
+                com.starflow.ui.component.UIComponents.styleSoftButton(btn);
+            } else {
+                com.starflow.ui.component.UIComponents.styleSecondaryButton(btn);
+            }
+            btn.setMargin(new Insets(6, 14, 6, 14));
+        }
     }
 
     private void tagSelectionChanged(JCheckBox selected) {
@@ -1396,10 +1444,12 @@ public final class EntryView extends JPanel {
             PaymentChoice choice = paymentBox.getItemAt(index);
             if (choice.paymentMethod() == paymentMethod) {
                 paymentBox.setSelectedIndex(index);
+                refreshPaymentButtonStyles();
                 return;
             }
         }
         paymentBox.setSelectedIndex(0);
+        refreshPaymentButtonStyles();
     }
 
     private static PaymentMethod parsePaymentMethodOrNull(String value) {
@@ -1442,6 +1492,9 @@ public final class EntryView extends JPanel {
         incomeType.setEnabled(enabled);
         categoryBox.setEnabled(enabled);
         paymentBox.setEnabled(enabled);
+        for (JButton btn : paymentButtons) {
+            btn.setEnabled(enabled);
+        }
         noteArea.setEnabled(enabled);
         validateButton.setEnabled(enabled);
         for (JCheckBox check : tagChecks.values()) {

@@ -7,8 +7,9 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridBagLayout;
 import java.awt.GridLayout;
+import java.awt.Insets;
+import java.awt.Point;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.EnumMap;
@@ -32,32 +33,40 @@ import com.starflow.ui.navigation.PageId;
 import com.starflow.ui.theme.IconLoader;
 import com.starflow.ui.theme.UiTokens;
 
-/** Windows 风格壳层：自绘标题栏、三项折叠导航、AI 占位和状态栏。 */
+/** 窗口主壳层：使用系统原生标题栏，左侧可拖拽宽度的折叠导航（含品牌与 AI 占位）+ 状态栏。 */
 public final class AppShell extends JPanel {
-    private static final int EXPANDED_WIDTH = 248;
+    private static final int DEFAULT_EXPANDED_WIDTH = 248;
     private static final int COLLAPSED_WIDTH = 72;
+    private static final int MIN_EXPANDED_WIDTH = 180;
+    private static final double MAX_WIDTH_RATIO = 0.35;
+
     private final JPanel sidebar = new JPanel(new BorderLayout());
+    private final JPanel sidebarHeader = new JPanel(new BorderLayout());
+    private final JPanel brandPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
     private final JPanel navigation = new JPanel();
     private final Map<PageId, JButton> buttons = new EnumMap<>(PageId.class);
     private final Map<PageId, String> buttonIcons = new EnumMap<>(PageId.class);
     private final JLabel status = new JLabel(" ");
     private final JFrame frame;
+    private JButton collapseButton;
     private JButton aiButton;
     private Consumer<PageId> navigationHandler = ignored -> { };
     private Consumer<Boolean> collapseHandler = ignored -> { };
     private boolean collapsed;
+    private int expandedWidth = DEFAULT_EXPANDED_WIDTH;
     private PageId selectedPage = PageId.ENTRY;
 
     public AppShell(JFrame frame, JPanel pages) {
         super(new BorderLayout());
         this.frame = Objects.requireNonNull(frame, "frame");
         setBackground(UiTokens.APP_BG);
-        add(createTitleBar(), BorderLayout.NORTH);
+
         JPanel workspace = new JPanel(new BorderLayout());
         workspace.setBackground(UiTokens.APP_BG);
         workspace.add(sidebar(), BorderLayout.WEST);
         workspace.add(pages, BorderLayout.CENTER);
         add(workspace, BorderLayout.CENTER);
+
         status.setOpaque(true);
         status.setBackground(UiTokens.APP_BG);
         status.setBorder(BorderFactory.createCompoundBorder(
@@ -81,20 +90,48 @@ public final class AppShell extends JPanel {
             return;
         }
         this.collapsed = collapsed;
-        sidebar.setPreferredSize(new Dimension(collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH, 0));
+        applySidebarVisualState();
+    }
+
+    private void applySidebarVisualState() {
+        int targetWidth = collapsed ? COLLAPSED_WIDTH : clampExpandedWidth(expandedWidth);
+        sidebar.setPreferredSize(new Dimension(targetWidth, 0));
+        brandPanel.setVisible(!collapsed);
+        if (collapseButton != null) {
+            collapseButton.setIcon(IconLoader.load(collapsed ? "expand" : "collapse", 18,
+                    UiTokens.TEXT_SECONDARY));
+            collapseButton.setToolTipText(collapsed ? "展开左侧导航" : "折叠左侧导航");
+        }
+        sidebarHeader.removeAll();
+        if (collapsed) {
+            sidebarHeader.add(collapseButton, BorderLayout.CENTER);
+        } else {
+            sidebarHeader.add(brandPanel, BorderLayout.WEST);
+            sidebarHeader.add(collapseButton, BorderLayout.EAST);
+        }
         for (JButton button : buttons.values()) {
             button.setText(collapsed ? "" : (String) button.getClientProperty("label"));
             button.setToolTipText((String) button.getClientProperty("label"));
             button.setHorizontalAlignment(collapsed ? SwingConstants.CENTER : SwingConstants.LEFT);
-            button.setMargin(new java.awt.Insets(10, collapsed ? 0 : 12, 10, collapsed ? 0 : 12));
+            button.setMargin(new Insets(10, collapsed ? 0 : 12, 10, collapsed ? 0 : 12));
         }
         if (aiButton != null) {
-            aiButton.setText(collapsed ? "" : "<html><b>AI 建议</b><br><span style='font-size:10px;color:#86868B'>后续功能</span></html>");
+            aiButton.setText(collapsed ? ""
+                    : "<html><b>AI 建议</b><br><span style='font-size:10px;color:#86868B'>后续功能</span></html>");
             aiButton.setHorizontalAlignment(collapsed ? SwingConstants.CENTER : SwingConstants.LEFT);
             aiButton.setBorder(BorderFactory.createEmptyBorder(8, collapsed ? 0 : 12, 8, collapsed ? 0 : 12));
         }
         sidebar.revalidate();
         sidebar.repaint();
+        revalidate();
+    }
+
+    private int clampExpandedWidth(int desired) {
+        int windowWidth = getWidth() > 0 ? getWidth() : frame.getWidth();
+        int maxAllowed = windowWidth > 0
+                ? Math.max(DEFAULT_EXPANDED_WIDTH, (int) Math.floor(windowWidth * MAX_WIDTH_RATIO))
+                : 480;
+        return Math.max(MIN_EXPANDED_WIDTH, Math.min(desired, maxAllowed));
     }
 
     public boolean isCollapsed() {
@@ -130,136 +167,48 @@ public final class AppShell extends JPanel {
         return buttons.get(pageId);
     }
 
-    private JPanel createTitleBar() {
-        JPanel title = new JPanel(new BorderLayout());
-        title.setBackground(new Color(0xFAFAFC));
-        title.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, UiTokens.BORDER),
-                BorderFactory.createEmptyBorder(0, 18, 0, 0)));
+    private JPanel sidebar() {
+        sidebar.setBackground(UiTokens.SIDEBAR_BG);
+        sidebar.setPreferredSize(new Dimension(expandedWidth, 0));
 
-        JPanel brand = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        brand.setOpaque(false);
+        // 品牌区域（从原模拟顶栏迁移至左侧边栏顶部折叠按钮左侧）
+        brandPanel.setOpaque(false);
         JLabel star = new JLabel(UIComponents.brandStarIcon(16, UiTokens.BRAND));
         JLabel name = new JLabel("星记");
         name.setFont(UiTokens.uiFont(15, Font.BOLD));
         name.setForeground(UiTokens.TEXT_PRIMARY);
         JLabel english = new JLabel("StarFlow");
-        english.setFont(UiTokens.uiFont(13, Font.PLAIN));
+        english.setFont(UiTokens.uiFont(12, Font.PLAIN));
         english.setForeground(UiTokens.TEXT_SECONDARY);
-        brand.add(star);
-        brand.add(name);
-        brand.add(english);
-        brand.add(UIComponents.meteorTrail());
+        brandPanel.add(star);
+        brandPanel.add(name);
+        brandPanel.add(english);
+        brandPanel.add(UIComponents.meteorTrail());
 
-        JPanel brandCenter = new JPanel(new GridBagLayout());
-        brandCenter.setOpaque(false);
-        brandCenter.add(brand);
-
-        JPanel drag = new JPanel(new BorderLayout());
-        drag.setOpaque(false);
-        drag.add(brandCenter, BorderLayout.WEST);
-        installWindowDrag(drag);
-        title.add(drag, BorderLayout.CENTER);
-
-        JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        controls.setOpaque(false);
-        controls.add(windowButton("min", "最小化", event -> frame.setState(JFrame.ICONIFIED), false));
-        controls.add(windowButton("max", "最大化或还原", event -> toggleMaximized(), false));
-        controls.add(windowButton("close", "关闭", event -> frame.dispatchEvent(
-                new java.awt.event.WindowEvent(frame, java.awt.event.WindowEvent.WINDOW_CLOSING)), true));
-        title.add(controls, BorderLayout.EAST);
-        title.setPreferredSize(new Dimension(0, UiTokens.TITLE_BAR_HEIGHT));
-        return title;
-    }
-
-    private JButton windowButton(String icon, String tooltip, java.awt.event.ActionListener action,
-                                 boolean close) {
-        JButton button = new JButton(IconLoader.load(icon, 14, UiTokens.TEXT_PRIMARY));
-        button.setToolTipText(tooltip);
-        button.setFocusable(true);
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        button.setPreferredSize(new Dimension(46, UiTokens.TITLE_BAR_HEIGHT));
-        button.setBorder(BorderFactory.createEmptyBorder());
-        button.setContentAreaFilled(false);
-        button.setOpaque(true);
-        Color baseBg = new Color(0xFAFAFC);
-        button.setBackground(baseBg);
-        button.addActionListener(action);
-        button.addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent event) {
-                button.setBackground(close ? new Color(0xFFE5E3) : new Color(0xECECEF));
-                if (close) {
-                    button.setIcon(IconLoader.load(icon, 14, UiTokens.ERROR));
-                }
-            }
-            @Override public void mouseExited(MouseEvent event) {
-                button.setBackground(baseBg);
-                if (close) {
-                    button.setIcon(IconLoader.load(icon, 14, UiTokens.TEXT_PRIMARY));
-                }
-            }
-        });
-        return button;
-    }
-
-    private void toggleMaximized() {
-        if ((frame.getExtendedState() & JFrame.MAXIMIZED_BOTH) != 0) {
-            frame.setExtendedState(JFrame.NORMAL);
-        } else {
-            frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
-        }
-    }
-
-    private void installWindowDrag(JPanel drag) {
-        MouseAdapter adapter = new MouseAdapter() {
-            private java.awt.Point origin;
-            @Override public void mousePressed(MouseEvent event) {
-                origin = event.getPoint();
-            }
-            @Override public void mouseDragged(MouseEvent event) {
-                if (origin != null) {
-                    java.awt.Point location = event.getLocationOnScreen();
-                    frame.setLocation(location.x - origin.x, location.y - origin.y);
-                }
-            }
-            @Override public void mouseClicked(MouseEvent event) {
-                if (event.getClickCount() == 2) {
-                    toggleMaximized();
-                }
-            }
-        };
-        drag.addMouseListener(adapter);
-        drag.addMouseMotionListener(adapter);
-    }
-
-    private JPanel sidebar() {
-        sidebar.setBackground(UiTokens.SIDEBAR_BG);
-        sidebar.setPreferredSize(new Dimension(EXPANDED_WIDTH, 0));
-        sidebar.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, UiTokens.BORDER));
-
-        JButton collapse = new JButton(IconLoader.load("collapse", 18, UiTokens.TEXT_SECONDARY));
-        collapse.setToolTipText("折叠左侧导航");
-        collapse.setFocusable(true);
-        collapse.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        collapse.setPreferredSize(new Dimension(34, 34));
-        collapse.putClientProperty("FlatLaf.style",
+        collapseButton = new JButton(IconLoader.load("collapse", 18, UiTokens.TEXT_SECONDARY));
+        collapseButton.setToolTipText("折叠左侧导航");
+        collapseButton.setFocusable(true);
+        collapseButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        collapseButton.setPreferredSize(new Dimension(34, 34));
+        collapseButton.putClientProperty("FlatLaf.style",
                 "arc: 9; background: null; borderWidth: 0; hoverBackground: #EFEFF2");
-        collapse.addActionListener(event -> {
+        collapseButton.addActionListener(event -> {
             setCollapsed(!collapsed);
-            collapse.setIcon(IconLoader.load(collapsed ? "expand" : "collapse", 18,
-                    UiTokens.TEXT_SECONDARY));
-            collapse.setToolTipText(collapsed ? "展开左侧导航" : "折叠左侧导航");
             collapseHandler.accept(collapsed);
         });
-        JPanel header = new JPanel(new BorderLayout());
-        header.setOpaque(false);
-        header.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createEmptyBorder(10, 12, 0, 12),
+
+        sidebarHeader.setOpaque(false);
+        sidebarHeader.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createEmptyBorder(10, 12, 0, 10),
                 BorderFactory.createCompoundBorder(
                         BorderFactory.createMatteBorder(0, 0, 1, 0, UiTokens.BORDER),
                         BorderFactory.createEmptyBorder(0, 0, 10, 0))));
-        header.add(collapse, BorderLayout.EAST);
-        sidebar.add(header, BorderLayout.NORTH);
+        sidebarHeader.add(brandPanel, BorderLayout.WEST);
+        sidebarHeader.add(collapseButton, BorderLayout.EAST);
+
+        JPanel mainInner = new JPanel(new BorderLayout());
+        mainInner.setOpaque(false);
+        mainInner.add(sidebarHeader, BorderLayout.NORTH);
 
         navigation.setOpaque(false);
         navigation.setLayout(new BoxLayout(navigation, BoxLayout.Y_AXIS));
@@ -278,7 +227,7 @@ public final class AppShell extends JPanel {
         footerWrap.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
 
         JPanel aiContainer = UIComponents.roundedBox(new BorderLayout(), 11,
-                new Color(0xFFFFFF), UiTokens.BORDER_STRONG, true, new java.awt.Insets(0, 0, 0, 0));
+                new Color(0xFFFFFF), UiTokens.BORDER_STRONG, true, new Insets(0, 0, 0, 0));
         aiButton = new JButton("<html><b>AI 建议</b><br><span style='font-size:10px;color:#86868B'>后续功能</span></html>");
         aiButton.setIcon(IconLoader.load("sparkles", 18, UiTokens.TEXT_SECONDARY));
         aiButton.setIconTextGap(11);
@@ -300,9 +249,87 @@ public final class AppShell extends JPanel {
         aiContainer.add(aiButton, BorderLayout.CENTER);
         footerWrap.add(aiContainer, BorderLayout.CENTER);
         navigation.add(footerWrap);
-        sidebar.add(navigation, BorderLayout.CENTER);
+        mainInner.add(navigation, BorderLayout.CENTER);
+
+        sidebar.add(mainInner, BorderLayout.CENTER);
+        sidebar.add(createResizeHandle(), BorderLayout.EAST);
         setSelected(selectedPage);
         return sidebar;
+    }
+
+    private JPanel createResizeHandle() {
+        JPanel handle = new JPanel();
+        handle.setPreferredSize(new Dimension(5, 0));
+        handle.setOpaque(true);
+        handle.setBackground(UiTokens.SIDEBAR_BG);
+        handle.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, UiTokens.BORDER));
+        handle.setCursor(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR));
+        handle.setToolTipText("拖动调整左侧栏宽度");
+        MouseAdapter resizer = new MouseAdapter() {
+            private int startX;
+            private int startWidth;
+            private boolean dragging;
+
+            @Override
+            public void mouseEntered(MouseEvent event) {
+                handle.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 2, UiTokens.BRAND_BORDER));
+            }
+
+            @Override
+            public void mouseExited(MouseEvent event) {
+                if (!dragging) {
+                    handle.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, UiTokens.BORDER));
+                }
+            }
+
+            @Override
+            public void mousePressed(MouseEvent event) {
+                dragging = true;
+                startX = event.getXOnScreen();
+                startWidth = sidebar.getWidth();
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent event) {
+                if (!dragging) {
+                    return;
+                }
+                int delta = event.getXOnScreen() - startX;
+                int rawWidth = startWidth + delta;
+                int windowWidth = getWidth() > 0 ? getWidth() : frame.getWidth();
+                int maxAllowed = windowWidth > 0
+                        ? Math.max(DEFAULT_EXPANDED_WIDTH, (int) Math.floor(windowWidth * MAX_WIDTH_RATIO))
+                        : 480;
+                if (rawWidth <= 110) {
+                    if (!collapsed) {
+                        collapsed = true;
+                        applySidebarVisualState();
+                        collapseHandler.accept(true);
+                    }
+                } else {
+                    int clamped = Math.max(MIN_EXPANDED_WIDTH, Math.min(rawWidth, maxAllowed));
+                    expandedWidth = clamped;
+                    if (collapsed) {
+                        collapsed = false;
+                        applySidebarVisualState();
+                        collapseHandler.accept(false);
+                    } else {
+                        sidebar.setPreferredSize(new Dimension(clamped, 0));
+                        sidebar.revalidate();
+                        AppShell.this.revalidate();
+                    }
+                }
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                dragging = false;
+                handle.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, UiTokens.BORDER));
+            }
+        };
+        handle.addMouseListener(resizer);
+        handle.addMouseMotionListener(resizer);
+        return handle;
     }
 
     private void addNavigation(PageId pageId, String icon, String label) {
@@ -312,7 +339,7 @@ public final class AppShell extends JPanel {
         button.setHorizontalAlignment(SwingConstants.LEFT);
         button.setIconTextGap(11);
         button.setFont(UiTokens.uiFont(14, Font.PLAIN));
-        button.setMargin(new java.awt.Insets(10, 12, 10, 12));
+        button.setMargin(new Insets(10, 12, 10, 12));
         button.setAlignmentX(Component.LEFT_ALIGNMENT);
         button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         button.setPreferredSize(new Dimension(224, 44));
